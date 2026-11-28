@@ -31,9 +31,10 @@ platform's library extension (`.dll`, `.so`, `.dylib`). A Unix `lib` prefix does
 such library, or several, the host loads none and says why.
 
 On Windows the host loads the plugin with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR |
-LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`, so the plugin's static imports, and theirs, are found in the
-plugin's folder, the host exe's folder and the system folder, never in the current directory or on
-`PATH`. These flags do not apply to a library loaded later, by the plugin or by Windows during a
+LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`, so Windows searches for the plugin's static imports, and theirs,
+in the plugin's folder, the host exe's folder and the system folder, not in the current directory
+or on `PATH`; as for any load, a module of the same name that the process has already loaded or
+that Windows lists as a known DLL is used first. These flags do not apply to a library loaded later, by the plugin or by Windows during a
 call: such a load searches as its own call asks or, with no search flags, in the process's default
 order, which the host does not change. The host never unloads the plugin.
 
