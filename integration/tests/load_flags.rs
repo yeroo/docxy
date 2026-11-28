@@ -1,6 +1,6 @@
-//! Windows: a plugin's own dependencies come from its folder, never from the
-//! current directory. A test binary of its own, as it changes the current
-//! directory.
+//! Windows: a plugin's own dependencies are searched for in its folder, not
+//! in the current directory. A test binary of its own, as it changes the
+//! current directory.
 #![cfg(all(windows, feature = "host"))]
 
 use docxy_integration::host::{Deadlines, HostConfig, Source, Status, load_from};
