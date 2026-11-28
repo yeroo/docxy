@@ -35,12 +35,9 @@ LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`, so the libraries it imports are found, as it 
 folder and the default folders (the host exe's folder, the system's, and any folder the host adds
 with `AddDllDirectory`), never in the current directory or on `PATH`. The flags cover only those
 imports: Windows searches a library's own imports by name even when the library was loaded by its
-full path. After its own load, a plugin loads a library only with `LoadLibraryExW`: a library
-of Windows' own by its name, with `LOAD_LIBRARY_SEARCH_SYSTEM32`; any other by the full path of a
-file that only administrators can write, in a folder that only administrators can write, with
-`LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`. Each library it loads,
-other than Windows' own, follows the same rule for its own later loads, and none of them uses
-delay-load. A library is never unloaded.
+full path. A plugin loads no library after its own load and uses no delay-load: every library it
+needs is a static import, found in its own folder or among Windows' own libraries as the search
+above says. The same holds for every library in its folder. A library is never unloaded.
 
 ## The symbols
 
