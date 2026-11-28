@@ -30,14 +30,12 @@ The folder must hold exactly one library whose name starts with `dxi_` (any case
 platform's library extension (`.dll`, `.so`, `.dylib`). A Unix `lib` prefix does not count. With no
 such library, or several, the host loads none and says why.
 
-On Windows the library is loaded with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR |
-LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`, so the libraries it imports are found, as it loads, in its own
-folder and the default folders (the host exe's folder, the system's, and any folder the host adds
-with `AddDllDirectory`), never in the current directory or on `PATH`. The flags cover only those
-imports: Windows searches a library's own imports by name even when the library was loaded by its
-full path. A plugin loads no library after its own load and uses no delay-load: every library it
-needs is a static import, found in its own folder or among Windows' own libraries as the search
-above says. The same holds for every library in its folder. A library is never unloaded.
+On Windows the host loads the plugin with `LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR |
+LOAD_LIBRARY_SEARCH_DEFAULT_DIRS`, so the plugin's static imports, and theirs, are found in the
+plugin's folder, the host exe's folder and the system folder, never in the current directory or on
+`PATH`. These flags do not apply to a library loaded later, by the plugin or by Windows during a
+call: such a load searches as its own call asks or, with no search flags, in the process's default
+order, which the host does not change. The host never unloads the plugin.
 
 ## The symbols
 
