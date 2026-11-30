@@ -1122,3 +1122,46 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
   `ext_doc_view_api.rs` holds the method to the public API.
 - Not done: asking the Ext tabs again after a window close's document
   questions (an extension's own window could take work while they are up).
+
+## Activation handed over by another process (#2325)
+
+- What it is for: a single-instance app on the suite (or on gpui directly)
+  whose second launch hands its activation to the running instance
+  (`org.freedesktop.Application.Activate` or `Open`). The launcher's token is
+  in `platform_data`: `activation-token` on Wayland, `desktop-startup-id` on
+  X11. GIO launchers on Wayland often fill both keys, so under Wayland prefer
+  `activation-token`.
+- The call is `gpui_linux::set_activation_token(token)`, in the patched
+  vendored gpui_linux (`suite/vendor/README.md`). The caller links gpui_linux
+  through the same `[patch]` as the suite; the suite has no wrapper.
+  - It can be called on the bus thread: it only stores the token.
+  - Then call `Window::activate_window()` on the main thread.
+  - An empty token stores nothing. A newer token replaces an unused one.
+- The token is used once, by the next activate or the next new window,
+  whichever comes first (`src/linux/activation.rs`):
+  - Wayland `activate`: `xdg_activation_v1.activate(token, surface)`, with no
+    token of its own requested. Without the activation global the token is
+    dropped.
+  - Wayland, a new toplevel (`PopUp` included): taken after the process's own
+    `XDG_ACTIVATION_TOKEN`, which keeps the first window.
+  - X11 `activate` (`src/linux/x11/startup.rs`): `_NET_ACTIVE_WINDOW` at the
+    id's `_TIME<n>` (the last `_TIME`, then only ASCII digits, a `u32`), else
+    at `CurrentTime` as before. Then the startup-notification `remove:`
+    (`_NET_STARTUP_INFO_BEGIN` and `_NET_STARTUP_INFO`, 20-byte chunks, NUL
+    ended) ends the launcher's busy cursor. `set_input_focus` is unchanged.
+  - X11, a new `Normal`, `Floating` or `Dialog` window: the token is taken
+    in `X11Window::new` after its last step that can fail, so a window that
+    fails leaves it for the next. `_NET_STARTUP_ID` is set then, before the
+    map. `remove:` is sent by `map_window`, after the MapWindow, as GTK does.
+    Mutter and KWin match the id to a live startup sequence on the
+    MapRequest, so a `remove:` sent first would leave the window no launch
+    time (#2325 r1). The override-redirect `PopUp` never takes it.
+  - Without a token, the requests are gpui's own. The three startup atoms are
+    interned with the others at start.
+- Tests:
+  - `linux::activation::` is the store.
+  - `linux::x11::startup::` covers the time parse, the `remove:` chunks, and
+    the requests on a private Xvfb (`x11/xvfb.rs`, shared with the clipboard
+    tests): a stand-in window manager takes the root's redirect and property
+    events.
+  - The Wayland paths have no automated test (no compositor in CI).

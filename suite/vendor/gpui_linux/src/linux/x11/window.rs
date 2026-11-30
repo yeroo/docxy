@@ -1,3 +1,6 @@
+// Modified for docxy (#2325): activation and new windows use a startup id handed over by
+// another process.
+
 use anyhow::{Context as _, anyhow};
 use x11rb::connection::RequestConnection;
 
@@ -68,6 +71,9 @@ x11rb::atom_manager! {
         _NET_WM_STATE_HIDDEN,
         _NET_WM_STATE_FOCUSED,
         _NET_ACTIVE_WINDOW,
+        _NET_STARTUP_ID,
+        _NET_STARTUP_INFO_BEGIN,
+        _NET_STARTUP_INFO,
         _NET_WM_SYNC_REQUEST,
         _NET_WM_SYNC_REQUEST_COUNTER,
         _NET_WM_BYPASS_COMPOSITOR,
@@ -286,6 +292,9 @@ pub struct X11WindowState {
     pub handle: AnyWindowHandle,
     last_insets: [u32; 4],
     accesskit_adapter: Option<accesskit_unix::Adapter>,
+    /// A startup id handed over by another process (#2325), set as `_NET_STARTUP_ID`;
+    /// its `remove:` is sent once the window is mapped.
+    startup_id: Option<String>,
 }
 
 impl X11WindowState {
@@ -811,6 +820,7 @@ impl X11WindowState {
                 accesskit_adapter: None,
                 counter_id: sync_request_counter,
                 last_sync_counter: None,
+                startup_id: None,
             })
         });
 
@@ -896,6 +906,12 @@ impl X11Window {
         supports_xinput_gestures: bool,
         is_bgr: bool,
     ) -> anyhow::Result<Self> {
+        // Only a window the window manager manages takes a startup id handed over by another
+        // process (#2325); an override-redirect pop-up never does.
+        let takes_startup_id = matches!(
+            params.kind,
+            WindowKind::Normal | WindowKind::Floating | WindowKind::Dialog
+        );
         let ptr = X11WindowStatePtr {
             state: Rc::new(RefCell::new(X11WindowState::new(
                 handle,
@@ -922,6 +938,14 @@ impl X11Window {
 
         let state = ptr.state.borrow_mut();
         ptr.set_wm_properties(state)?;
+
+        // Taken only now that nothing can fail, so a window that is never made leaves the
+        // token for the next one. `_NET_STARTUP_ID` before the map, where the window manager
+        // reads it; `map_window` then sends the `remove:`.
+        if takes_startup_id && let Some(token) = crate::linux::take_activation_token() {
+            super::startup::set_startup_id(&**xcb, x_window, atoms, &token).log_err();
+            ptr.state.borrow_mut().startup_id = Some(token);
+        }
 
         Ok(Self(ptr))
     }
@@ -1465,22 +1489,19 @@ impl PlatformWindow for X11Window {
     }
 
     fn activate(&self) {
-        let data = [1, xproto::Time::CURRENT_TIME.into(), 0, 0, 0];
-        let message = xproto::ClientMessageEvent::new(
-            32,
-            self.0.x_window,
-            self.0.state.borrow().atoms._NET_ACTIVE_WINDOW,
-            data,
-        );
-        self.0
-            .xcb
-            .send_event(
-                false,
-                self.0.state.borrow().x_root_window,
-                xproto::EventMask::SUBSTRUCTURE_REDIRECT | xproto::EventMask::SUBSTRUCTURE_NOTIFY,
-                message,
+        // With a startup id another process handed over, at its time, then its `remove:` (#2325).
+        let token = crate::linux::take_activation_token();
+        {
+            let state = self.0.state.borrow();
+            super::startup::send_activation(
+                &*self.0.xcb,
+                state.x_root_window,
+                self.0.x_window,
+                &state.atoms,
+                token.as_deref(),
             )
             .log_err();
+        }
         self.0
             .xcb
             .set_input_focus(
@@ -1578,6 +1599,21 @@ impl PlatformWindow for X11Window {
             || "X11 MapWindow failed.",
             self.0.xcb.map_window(self.0.x_window),
         )?;
+        // The launch a handed startup id names ends once the window is mapped (#2325), as GTK
+        // ends it: the window manager matched the id to its sequence on the MapRequest.
+        let startup_id = self.0.state.borrow_mut().startup_id.take();
+        if let Some(startup_id) = startup_id {
+            let state = self.0.state.borrow();
+            super::startup::send_startup_remove(
+                &*self.0.xcb,
+                state.x_root_window,
+                self.0.x_window,
+                &state.atoms,
+                &startup_id,
+            )
+            .log_err();
+            xcb_flush(&self.0.xcb);
+        }
         Ok(())
     }
 

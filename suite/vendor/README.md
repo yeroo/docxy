@@ -29,7 +29,18 @@ gpui's own copy while that source is alive. A copy's images are written as
 their own mime on both backends (#2282): Wayland's source offers them (and the
 text mimes only with text), and X11 (`src/linux/x11/clipboard.rs`, `client.rs`
 and the new `clipboard/tests.rs`) serves them, leaves a payload past one
-request out, and opens its connections on a given display for the tests. Each
+request out, and opens its connections on a given display for the tests.
+
+The patch also adds `gpui_linux::set_activation_token` (#2325). It stores an
+activation token that another process handed over, for the next activation
+(`docs/claude/suite-extensions.md`). The new `src/linux/activation.rs` holds the
+token. On Wayland, `wayland/window.rs`'s `activate` activates with it, and
+`wayland/client.rs` gives it to a new toplevel after the process's own startup
+token. On X11, `x11/window.rs` (`activate` and new windows) sends what the new
+`x11/startup.rs` builds: `_NET_ACTIVE_WINDOW` at the startup id's time,
+`_NET_STARTUP_ID` before the map, and the `remove:` message (from
+`map_window` for a new window). Its tests run on the Xvfb of the
+new `x11/xvfb.rs`, moved out of `x11/clipboard/tests.rs`. Each
 modified file says so on its first line, except `src/linux/x11/clipboard.rs`,
 which says so right after its licence header (kept first); there the header's
 closing `*/` is also indented one space: rustfmt on Windows rewrites a

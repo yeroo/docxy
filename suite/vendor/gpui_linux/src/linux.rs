@@ -1,5 +1,7 @@
-// Modified for docxy (#1966): `wayland_clipboard` made public.
+// Modified for docxy (#1966): `wayland_clipboard` made public; the handed
+// activation token (#2325).
 
+mod activation;
 mod dispatcher;
 mod headless;
 mod keyboard;
@@ -15,6 +17,9 @@ mod x11;
 #[cfg(any(feature = "wayland", feature = "x11"))]
 mod xdg_desktop_portal;
 
+pub use activation::set_activation_token;
+#[cfg(any(feature = "wayland", feature = "x11"))]
+pub(crate) use activation::take_activation_token;
 pub use dispatcher::*;
 pub(crate) use headless::*;
 pub(crate) use keyboard::*;

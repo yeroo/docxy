@@ -139,7 +139,8 @@ issue number to find its notes.
   on the document's lists (#2087), hidden text, run shading and
   plain-text links in an imported mail (#2249), further tab kinds
   besides Mail: their cards, accent, session rows (#2253), a tab refusing
-  its close (#2260).
+  its close (#2260), an activation token handed over by another process
+  through gpui_linux (#2325).
 - `docs/claude/ribbon.md`: before changing the ribbon: contributed group launchers
   (#1669), ribbon fit per ribbon (#1020, #1608, #1685, #1763), swatch galleries, their
   sections, More button and KeyTips (#1761, #1762, #1823). A new ribbon command also needs
@@ -344,7 +345,8 @@ What CI runs (`.github/workflows/ci.yml`):
 - `python3 scripts/check-claude-md.py`: this file's budget and the area-note index.
 - `suite/vendor/gpui_linux` is gpui_linux plus `suite/vendor/gpui_linux.patch` (#1966):
   `python3 scripts/vendor-gpui-linux.py --check`, then `cargo test --manifest-path
-  suite/Cargo.toml --locked -p gpui_linux --lib -- wayland:: x11::clipboard::`. A gpui bump re-vendors
+  suite/Cargo.toml --locked -p gpui_linux --lib -- wayland:: x11::clipboard:: activation::
+  x11::startup::`. A gpui bump re-vendors
   (`--update`; `suite/vendor/README.md`).
 
 ## Cross-crate invariants

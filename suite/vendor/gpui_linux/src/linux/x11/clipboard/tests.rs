@@ -1,4 +1,5 @@
-// Added for docxy (#2282): a copy's images on the X11 clipboard.
+// Added for docxy (#2282): a copy's images on the X11 clipboard; its Xvfb shared
+// (#2325).
 
 //! gpui's X11 clipboard against another X client, each test on its own
 //! private Xvfb: never the developer's `DISPLAY`, whose clipboard an owner
@@ -7,64 +8,8 @@
 //! `Inner`, never the global one.
 
 use super::*;
+use crate::linux::x11::xvfb::Xvfb;
 use gpui::ClipboardString;
-use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
-
-/// A private X server, killed on drop.
-struct Xvfb {
-    child: Child,
-    display: String,
-}
-
-impl Xvfb {
-    /// A fresh Xvfb on a free display it picks (`-displayfd`). `None`, with
-    /// a note, where there is no Xvfb, except under CI, which always has it:
-    /// there, a missing one fails the test.
-    fn start() -> Option<Self> {
-        let spawned = Command::new("Xvfb")
-            .args([
-                "-displayfd",
-                "1",
-                "-nolisten",
-                "tcp",
-                "-screen",
-                "0",
-                "64x64x24",
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn();
-        let mut child = match spawned {
-            Ok(child) => child,
-            Err(e) => {
-                assert!(
-                    std::env::var_os("CI").is_none(),
-                    "Xvfb is needed under CI: {e}"
-                );
-                eprintln!("skipped: no Xvfb ({e})");
-                return None;
-            }
-        };
-        let mut line = String::new();
-        BufReader::new(child.stdout.take()?)
-            .read_line(&mut line)
-            .ok()?;
-        let n: u32 = line.trim().parse().expect("Xvfb printed its display");
-        Some(Xvfb {
-            child,
-            display: format!(":{n}"),
-        })
-    }
-}
-
-impl Drop for Xvfb {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
 
 /// gpui's clipboard on a private display, serving on its own thread. Only
 /// the `Clipboard` and the thread hold its `Inner`, so `Clipboard::drop`

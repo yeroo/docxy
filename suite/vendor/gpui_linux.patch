@@ -142,19 +142,126 @@ index 9d7360c..026da82 100644
  # Wayland
  calloop-wayland-source = { version = "0.4.1", optional = true }
 diff --git a/src/gpui_linux.rs b/src/gpui_linux.rs
-index 62d972d..41909a9 100644
+index 62d972d..f5d971c 100644
 --- a/src/gpui_linux.rs
 +++ b/src/gpui_linux.rs
-@@ -1,4 +1,9 @@
-+// Modified for docxy (#1966): `wayland_clipboard` made public.
+@@ -1,4 +1,12 @@
++// Modified for docxy (#1966): `wayland_clipboard` made public; the handed
++// activation token (#2325).
 +
  #![cfg(any(target_os = "linux", target_os = "freebsd"))]
  mod linux;
  
  pub use linux::current_platform;
++/// An activation token handed over by another process (#2325).
++pub use linux::set_activation_token;
 +/// RTF/HTML beside a copy's text on the Wayland selection (#1966).
 +#[cfg(feature = "wayland")]
 +pub use linux::wayland_clipboard;
+diff --git b/src/linux/activation.rs b/src/linux/activation.rs
+new file mode 100644
+index 0000000..35dff84
+--- /dev/null
++++ b/src/linux/activation.rs
+@@ -0,0 +1,98 @@
++// Added for docxy (#2325): an activation token handed over by another process.
++
++//! An activation token handed over by another process, kept for the next
++//! activation. A single-instance app receives a second launch's activation on
++//! a bus thread and calls [`set_activation_token`] there. Then it calls
++//! `Window::activate_window()` on the main thread, which uses the token (the
++//! backends take it with [`take_activation_token`]).
++
++use std::sync::{Mutex, PoisonError};
++
++/// The token handed over last and not used yet.
++static HANDED: Mutex<Option<String>> = Mutex::new(None);
++
++/// Keep `token`, which another process handed over, for the next activation.
++/// It is used once, by whichever comes first:
++///
++/// - the next `PlatformWindow::activate` (`Window::activate_window()`). On
++///   Wayland, the window is activated with this token through
++///   `xdg_activation_v1` instead of a token requested on the spot (which the
++///   compositor refuses without a recent input serial). On X11, a startup id
++///   ending in `_TIME<n>` gives `_NET_ACTIVE_WINDOW` the timestamp `n` instead
++///   of `CurrentTime`, then a `_NET_STARTUP_INFO` `remove:` message ends the
++///   launcher's busy feedback.
++/// - the next new window: on Wayland, the next toplevel window (`PopUp`
++///   included) once the process's own `XDG_ACTIVATION_TOKEN` has been used. On
++///   X11, the next window the window manager manages (`Normal`, `Floating` or
++///   `Dialog`, never the override-redirect `PopUp`), taken once the window
++///   is made. It gets the token as `_NET_STARTUP_ID` before it is mapped,
++///   and the `remove:` message only after the map: a sequence removed
++///   before it is no longer there for the window manager to match.
++///
++/// Callable from any thread: it only stores the token. A second call before
++/// the token is used replaces it (the newest launch wins). An empty `token`
++/// stores nothing. Without a token, activation is gpui's own.
++///
++/// Which token to pass: `org.freedesktop.Application.Activate` and `Open`
++/// carry it in `platform_data`, as `activation-token` (Wayland) or
++/// `desktop-startup-id` (X11). `gpui::guess_compositor()` tells which backend
++/// runs. GIO launchers on Wayland often put the same token under both keys,
++/// so under Wayland pass `activation-token` first, else `desktop-startup-id`.
++pub fn set_activation_token(token: String) {
++    if token.is_empty() {
++        return;
++    }
++    *HANDED.lock().unwrap_or_else(PoisonError::into_inner) = Some(token);
++}
++
++/// The handed token, taken: a second call gives `None` until another is set.
++#[cfg(any(feature = "wayland", feature = "x11", test))]
++pub(crate) fn take_activation_token() -> Option<String> {
++    HANDED.lock().unwrap_or_else(PoisonError::into_inner).take()
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// One test only: the store is process-wide, and tests run in parallel.
++    #[test]
++    fn a_token_is_kept_until_taken_once_and_the_newest_wins() {
++        let _ = take_activation_token();
++        assert_eq!(take_activation_token(), None);
++
++        set_activation_token("first".into());
++        assert_eq!(take_activation_token().as_deref(), Some("first"));
++        assert_eq!(take_activation_token(), None, "used once");
++
++        set_activation_token("older".into());
++        set_activation_token("newer".into());
++        assert_eq!(take_activation_token().as_deref(), Some("newer"));
++
++        set_activation_token(String::new());
++        assert_eq!(
++            take_activation_token(),
++            None,
++            "an empty token stores nothing"
++        );
++
++        set_activation_token("kept".into());
++        set_activation_token(String::new());
++        assert_eq!(
++            take_activation_token().as_deref(),
++            Some("kept"),
++            "an empty token leaves the stored one"
++        );
++
++        // A thread that panicked holding the lock leaves it poisoned; the
++        // store goes on working.
++        let _ = std::thread::spawn(|| {
++            let _held = HANDED.lock().unwrap_or_else(PoisonError::into_inner);
++            panic!("poison the store");
++        })
++        .join();
++        assert!(HANDED.is_poisoned());
++        set_activation_token("after poison".into());
++        assert_eq!(take_activation_token().as_deref(), Some("after poison"));
++    }
++}
 diff --git b/src/linux/wayland/client/rich_clipboard.rs b/src/linux/wayland/client/rich_clipboard.rs
 new file mode 100644
 index 0000000..bdb1be7
@@ -251,17 +358,32 @@ index 0000000..bdb1be7
 +    with_state(|state| state.clipboard.read_format(mime, max)).flatten()
 +}
 diff --git a/src/linux/wayland/client.rs b/src/linux/wayland/client.rs
-index 81ed5b7..9ddd8d6 100644
+index 81ed5b7..b39f054 100644
 --- a/src/linux/wayland/client.rs
 +++ b/src/linux/wayland/client.rs
-@@ -1,3 +1,6 @@
+@@ -1,3 +1,7 @@
 +// Modified for docxy (#1966): the clipboard's extra formats (`rich_clipboard`),
-+// and a copy's images offered (#2282).
++// a copy's images offered (#2282), and a handed activation token for a new
++// toplevel (#2325).
 +
  use std::{
      cell::{RefCell, RefMut},
      hash::Hash,
-@@ -399,6 +402,9 @@ impl WaylandClientState {
+@@ -389,7 +393,12 @@ pub(crate) enum PendingActivation {
+ 
+ impl WaylandClientState {
+     fn consume_startup_activation_token(&mut self, surface: &wl_surface::WlSurface) {
+-        let Some(startup_activation_token) = self.startup_activation_token.take() else {
++        // The process's own startup token first, then one handed over by another process (#2325).
++        let Some(startup_activation_token) = self
++            .startup_activation_token
++            .take()
++            .or_else(crate::linux::take_activation_token)
++        else {
+             return;
+         };
+         let Some(activation) = self.globals.activation.as_ref() else {
+@@ -399,6 +408,9 @@ impl WaylandClientState {
      }
  }
  
@@ -271,7 +393,7 @@ index 81ed5b7..9ddd8d6 100644
  /// This struct is required to conform to Rust's orphan rules, so we can dispatch on the state but hand the
  /// window to GPUI.
  #[derive(Clone)]
-@@ -850,6 +856,8 @@ impl WaylandClient {
+@@ -850,6 +862,8 @@ impl WaylandClient {
              .insert(handle)
              .unwrap();
  
@@ -280,7 +402,7 @@ index 81ed5b7..9ddd8d6 100644
          Self(state)
      }
  }
-@@ -1124,11 +1132,13 @@ impl LinuxClient for WaylandClient {
+@@ -1124,11 +1138,13 @@ impl LinuxClient for WaylandClient {
                  return;
              };
              let data_source = data_device_manager.create_data_source(&state.globals.qh, ());
@@ -297,7 +419,7 @@ index 81ed5b7..9ddd8d6 100644
          }
      }
  
-@@ -2624,13 +2634,14 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for WaylandClientStatePtr {
+@@ -2624,13 +2640,14 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for WaylandClientStatePtr {
          _: &QueueHandle<Self>,
      ) {
          let client = this.get_client();
@@ -1026,6 +1148,35 @@ index dfedf53..343b678 100644
          let mut written = 0;
          self.loop_handle
              .insert_source(
+diff --git a/src/linux/wayland/window.rs b/src/linux/wayland/window.rs
+index f4372a2..0d519f7 100644
+--- a/src/linux/wayland/window.rs
++++ b/src/linux/wayland/window.rs
+@@ -1,3 +1,5 @@
++// Modified for docxy (#2325): `activate` uses a token handed over by another process.
++
+ use std::{
+     cell::{Cell, Ref, RefCell, RefMut},
+     ffi::c_void,
+@@ -1569,9 +1571,17 @@ impl PlatformWindow for WaylandWindow {
+     }
+ 
+     fn activate(&self) {
++        let state = self.borrow();
++        // A token another process handed over (#2325) activates the window for real. Taken
++        // whatever the global: globals are bound once, so without it the token is never usable.
++        if let Some(token) = crate::linux::take_activation_token() {
++            if let Some(activation) = &state.globals.activation {
++                activation.activate(token, &state.surface);
++            }
++            return;
++        }
+         // Try to request an activation token. Even though the activation is likely going to be rejected,
+         // KWin and Mutter can use the app_id to visually indicate we're requesting attention.
+-        let state = self.borrow();
+         if let (Some(activation), Some(app_id)) = (&state.globals.activation, state.app_id.clone())
+         {
+             state.client.set_pending_activation(state.surface.id());
 diff --git a/src/linux/wayland.rs b/src/linux/wayland.rs
 index cbc962b..3c99149 100644
 --- a/src/linux/wayland.rs
@@ -1070,11 +1221,12 @@ index 0c8c9b4..c174714 100644
              )
 diff --git b/src/linux/x11/clipboard/tests.rs b/src/linux/x11/clipboard/tests.rs
 new file mode 100644
-index 0000000..66593d7
+index 0000000..9f40449
 --- /dev/null
 +++ b/src/linux/x11/clipboard/tests.rs
-@@ -0,0 +1,337 @@
-+// Added for docxy (#2282): a copy's images on the X11 clipboard.
+@@ -0,0 +1,282 @@
++// Added for docxy (#2282): a copy's images on the X11 clipboard; its Xvfb shared
++// (#2325).
 +
 +//! gpui's X11 clipboard against another X client, each test on its own
 +//! private Xvfb: never the developer's `DISPLAY`, whose clipboard an owner
@@ -1083,64 +1235,8 @@ index 0000000..66593d7
 +//! `Inner`, never the global one.
 +
 +use super::*;
++use crate::linux::x11::xvfb::Xvfb;
 +use gpui::ClipboardString;
-+use std::io::{BufRead, BufReader};
-+use std::process::{Child, Command, Stdio};
-+
-+/// A private X server, killed on drop.
-+struct Xvfb {
-+    child: Child,
-+    display: String,
-+}
-+
-+impl Xvfb {
-+    /// A fresh Xvfb on a free display it picks (`-displayfd`). `None`, with
-+    /// a note, where there is no Xvfb, except under CI, which always has it:
-+    /// there, a missing one fails the test.
-+    fn start() -> Option<Self> {
-+        let spawned = Command::new("Xvfb")
-+            .args([
-+                "-displayfd",
-+                "1",
-+                "-nolisten",
-+                "tcp",
-+                "-screen",
-+                "0",
-+                "64x64x24",
-+            ])
-+            .stdin(Stdio::null())
-+            .stdout(Stdio::piped())
-+            .stderr(Stdio::null())
-+            .spawn();
-+        let mut child = match spawned {
-+            Ok(child) => child,
-+            Err(e) => {
-+                assert!(
-+                    std::env::var_os("CI").is_none(),
-+                    "Xvfb is needed under CI: {e}"
-+                );
-+                eprintln!("skipped: no Xvfb ({e})");
-+                return None;
-+            }
-+        };
-+        let mut line = String::new();
-+        BufReader::new(child.stdout.take()?)
-+            .read_line(&mut line)
-+            .ok()?;
-+        let n: u32 = line.trim().parse().expect("Xvfb printed its display");
-+        Some(Xvfb {
-+            child,
-+            display: format!(":{n}"),
-+        })
-+    }
-+}
-+
-+impl Drop for Xvfb {
-+    fn drop(&mut self) {
-+        let _ = self.child.kill();
-+        let _ = self.child.wait();
-+    }
-+}
 +
 +/// gpui's clipboard on a private display, serving on its own thread. Only
 +/// the `Clipboard` and the thread hold its `Inner`, so `Clipboard::drop`
@@ -1671,17 +1767,648 @@ index 706e7b0..1289794 100644
 +
 +#[cfg(test)]
 +mod tests;
+diff --git b/src/linux/x11/startup/tests.rs b/src/linux/x11/startup/tests.rs
+new file mode 100644
+index 0000000..cce2af8
+--- /dev/null
++++ b/src/linux/x11/startup/tests.rs
+@@ -0,0 +1,266 @@
++// Added for docxy (#2325): activation with a handed startup id, on a private Xvfb.
++
++//! The startup id's time and `remove:` message, then the requests on the
++//! wire. A "window manager" client on a private Xvfb (`super::super::xvfb`)
++//! takes the root's redirect and property events, and the app's requests
++//! are read back from it.
++
++use super::*;
++use crate::linux::x11::xvfb::Xvfb;
++use x11rb::protocol::Event;
++use x11rb::rust_connection::RustConnection;
++
++#[test]
++fn the_time_is_the_last_time_suffix_in_digits() {
++    assert_eq!(startup_id_timestamp("foo_TIME12345"), Some(12345));
++    assert_eq!(
++        startup_id_timestamp("gnome-shell/docxy/1234-0-host_TIME98765"),
++        Some(98765)
++    );
++    assert_eq!(
++        startup_id_timestamp("a_TIME1_TIME2"),
++        Some(2),
++        "the last wins"
++    );
++    assert_eq!(startup_id_timestamp("_TIME0"), Some(0));
++    assert_eq!(startup_id_timestamp("_TIME4294967295"), Some(u32::MAX));
++}
++
++#[test]
++fn an_id_without_a_valid_time_has_none() {
++    for id in [
++        "",
++        "no-time-here",
++        "foo_TIME",
++        "foo_TIME+5",
++        "foo_TIME-5",
++        "foo_TIME 5",
++        "foo_TIME12x",
++        "foo_TIME4294967296",
++        "foo_TIME5_TIMEx",
++        "foo_time5",
++        "foo_TIME٣",
++    ] {
++        assert_eq!(startup_id_timestamp(id), None, "{id:?}");
++    }
++}
++
++/// The text of `chunks`, up to the NUL that ends it.
++fn text(chunks: &[[u8; 20]]) -> Vec<u8> {
++    let bytes: Vec<u8> = chunks.concat();
++    let end = bytes.iter().position(|&b| b == 0).expect("a NUL ends it");
++    assert!(
++        bytes[end..].iter().all(|&b| b == 0),
++        "only zeros after the NUL"
++    );
++    assert!(
++        bytes.len() - end <= 20,
++        "the NUL is in the last chunk: {chunks:?}"
++    );
++    bytes[..end].to_vec()
++}
++
++#[test]
++fn the_remove_message_quotes_and_escapes_the_id() {
++    let chunks = startup_remove_chunks("a\"b\\c d_TIME1");
++    assert_eq!(text(&chunks), br#"remove: ID="a\"b\\c d_TIME1""#);
++    assert_eq!(chunks.len(), 2);
++}
++
++#[test]
++fn a_short_remove_message_is_one_chunk() {
++    let chunks = startup_remove_chunks("x");
++    assert_eq!(chunks, vec![*b"remove: ID=\"x\"\0\0\0\0\0\0"]);
++}
++
++#[test]
++fn a_message_a_whole_number_of_chunks_long_has_its_nul_in_a_chunk_of_its_own() {
++    // `remove: ID=""` is 13 bytes; 7 more make 20, 27 more make 40.
++    for (id, len) in [("1234567", 20), ("123456789012345678901234567", 40)] {
++        let chunks = startup_remove_chunks(id);
++        assert_eq!(chunks.len(), len / 20 + 1, "{id}");
++        assert_eq!(chunks.last(), Some(&[0; 20]), "{id}");
++        assert_eq!(text(&chunks).len(), len, "{id}");
++    }
++    // One short of a whole chunk: the NUL is the chunk's last byte.
++    let chunks = startup_remove_chunks("123456");
++    assert_eq!(chunks.len(), 1);
++    assert_eq!(chunks[0][19], 0);
++    assert_eq!(text(&chunks), b"remove: ID=\"123456\"");
++}
++
++#[test]
++fn escaping_pushes_a_message_across_a_chunk() {
++    // Six bytes fit one chunk with the NUL; the escape adds the seventh.
++    assert_eq!(startup_remove_chunks("12345\"").len(), 2);
++    assert_eq!(
++        text(&startup_remove_chunks("12345\"")),
++        b"remove: ID=\"12345\\\"\""
++    );
++    assert_eq!(startup_remove_chunks("12345a").len(), 1);
++}
++
++/// A private X server with a stand-in window manager and an app window.
++struct Display {
++    _xvfb: Xvfb,
++    wm: RustConnection,
++    app: RustConnection,
++    atoms: XcbAtoms,
++    root: xproto::Window,
++    window: xproto::Window,
++    done: xproto::Atom,
++}
++
++impl Display {
++    fn start() -> Option<Display> {
++        let xvfb = Xvfb::start()?;
++        let (wm, screen) = RustConnection::connect(Some(&xvfb.display)).expect("wm connects");
++        let root = wm.setup().roots[screen].root;
++        wm.change_window_attributes(
++            root,
++            &xproto::ChangeWindowAttributesAux::new()
++                .event_mask(EventMask::SUBSTRUCTURE_REDIRECT | EventMask::PROPERTY_CHANGE),
++        )
++        .expect("select")
++        .check()
++        .expect("the root's redirect is free on a bare Xvfb");
++
++        let (app, _) = RustConnection::connect(Some(&xvfb.display)).expect("app connects");
++        let atoms = XcbAtoms::new(&app).expect("intern").reply().expect("atoms");
++        let done = app
++            .intern_atom(false, b"DOCXY_TEST_DONE")
++            .expect("intern")
++            .reply()
++            .expect("an atom")
++            .atom;
++        let window = app.generate_id().expect("an id");
++        app.create_window(
++            x11rb::COPY_DEPTH_FROM_PARENT,
++            window,
++            root,
++            0,
++            0,
++            1,
++            1,
++            0,
++            xproto::WindowClass::INPUT_OUTPUT,
++            x11rb::COPY_FROM_PARENT,
++            &xproto::CreateWindowAux::new(),
++        )
++        .expect("create")
++        .check()
++        .expect("the window");
++        Some(Display {
++            _xvfb: xvfb,
++            wm,
++            app,
++            atoms,
++            root,
++            window,
++            done,
++        })
++    }
++
++    /// The client messages the window manager got from the app, up to a
++    /// marker the app sends after the requests under test.
++    fn messages(&self) -> Vec<ClientMessageEvent> {
++        let marker = ClientMessageEvent::new(32, self.window, self.done, [0u32; 5]);
++        self.app
++            .send_event(false, self.root, EventMask::PROPERTY_CHANGE, marker)
++            .expect("marker");
++        self.app.flush().expect("flush");
++        let mut got = Vec::new();
++        loop {
++            match self.wm.wait_for_event().expect("an event") {
++                Event::ClientMessage(m) if m.type_ == self.done => return got,
++                Event::ClientMessage(m) => got.push(m),
++                _ => {}
++            }
++        }
++    }
++
++    /// The `remove:` text that `messages` carry: a BEGIN, then INFOs only.
++    fn remove_text(&self, messages: &[ClientMessageEvent]) -> String {
++        let (first, rest) = messages.split_first().expect("a remove message");
++        assert_eq!(first.type_, self.atoms._NET_STARTUP_INFO_BEGIN);
++        let mut chunks = Vec::new();
++        for m in messages {
++            assert_eq!(m.format, 8);
++            assert_eq!(m.window, self.window);
++            chunks.push(m.data.as_data8());
++        }
++        for m in rest {
++            assert_eq!(m.type_, self.atoms._NET_STARTUP_INFO);
++        }
++        String::from_utf8(text(&chunks)).expect("utf-8")
++    }
++
++    fn assert_active_window(&self, m: &ClientMessageEvent, time: u32) {
++        assert_eq!(m.type_, self.atoms._NET_ACTIVE_WINDOW);
++        assert_eq!(m.format, 32);
++        assert_eq!(m.window, self.window);
++        assert_eq!(m.data.as_data32(), [1, time, 0, 0, 0]);
++    }
++}
++
++#[test]
++fn activation_with_a_startup_id_is_at_its_time_then_removes_it() {
++    let Some(x) = Display::start() else { return };
++    let id = "gnome-shell/docxy/1234-0-host_TIME4242";
++    send_activation(&x.app, x.root, x.window, &x.atoms, Some(id)).expect("sent");
++    let got = x.messages();
++    x.assert_active_window(&got[0], 4242);
++    assert_eq!(x.remove_text(&got[1..]), format!("remove: ID=\"{id}\""));
++}
++
++#[test]
++fn activation_without_a_token_is_gpuis_own_request() {
++    let Some(x) = Display::start() else { return };
++    send_activation(&x.app, x.root, x.window, &x.atoms, None).expect("sent");
++    let got = x.messages();
++    assert_eq!(got.len(), 1, "no remove message");
++    x.assert_active_window(&got[0], x11rb::CURRENT_TIME);
++}
++
++#[test]
++fn a_startup_id_without_a_time_activates_now_and_still_removes_it() {
++    let Some(x) = Display::start() else { return };
++    send_activation(&x.app, x.root, x.window, &x.atoms, Some("no-time")).expect("sent");
++    let got = x.messages();
++    x.assert_active_window(&got[0], x11rb::CURRENT_TIME);
++    assert_eq!(x.remove_text(&got[1..]), "remove: ID=\"no-time\"");
++}
++
++#[test]
++fn a_new_window_carries_the_startup_id_and_its_remove_waits_for_the_map() {
++    let Some(x) = Display::start() else { return };
++    let id = "kde;host;1234;5678;\"quoted\" \\ id_TIME99";
++    set_startup_id(&x.app, x.window, &x.atoms, id).expect("sent");
++    assert!(
++        x.messages().is_empty(),
++        "no remove: before the map, or the window manager finds no sequence for the id"
++    );
++    let property = x
++        .app
++        .get_property(
++            false,
++            x.window,
++            x.atoms._NET_STARTUP_ID,
++            x.atoms.UTF8_STRING,
++            0,
++            1024,
++        )
++        .expect("get")
++        .reply()
++        .expect("the property");
++    assert_eq!(property.type_, x.atoms.UTF8_STRING);
++    assert_eq!(property.format, 8);
++    assert_eq!(property.value, id.as_bytes());
++
++    // What `map_window` sends after the MapWindow.
++    send_startup_remove(&x.app, x.root, x.window, &x.atoms, id).expect("sent");
++    assert_eq!(
++        x.remove_text(&x.messages()),
++        r#"remove: ID="kde;host;1234;5678;\"quoted\" \\ id_TIME99""#
++    );
++}
+diff --git b/src/linux/x11/startup.rs b/src/linux/x11/startup.rs
+new file mode 100644
+index 0000000..4900d55
+--- /dev/null
++++ b/src/linux/x11/startup.rs
+@@ -0,0 +1,130 @@
++// Added for docxy (#2325): activation with a startup id handed over by another process.
++
++//! An X11 window activated with a startup id that another process handed over
++//! (`crate::linux::set_activation_token`). The id's `_TIME<n>` is the time of
++//! the launch the user made, which `_NET_ACTIVE_WINDOW` carries so that a
++//! window manager with focus-stealing prevention lets the window come to the
++//! front. A new window carries the id as `_NET_STARTUP_ID`, set before the
++//! window is mapped: the window manager reads it on the MapRequest and matches
++//! it to the launch's live startup sequence. Then a `_NET_STARTUP_INFO`
++//! `remove:` message ends that sequence and the launcher's busy feedback (the
++//! freedesktop startup-notification spec): after `_NET_ACTIVE_WINDOW` for a
++//! running window, and only after the map for a new one (as GTK does), since a
++//! sequence removed first is no longer there for the window manager to match.
++
++use x11rb::{
++    connection::Connection,
++    errors::ConnectionError,
++    protocol::xproto::{self, ClientMessageEvent, ConnectionExt as _, EventMask},
++    wrapper::ConnectionExt as _,
++};
++
++use super::XcbAtoms;
++
++/// The bytes of one `_NET_STARTUP_INFO` client message.
++const CHUNK: usize = 20;
++
++/// The X server time in a startup id ending in `_TIME<n>`: the last `_TIME`
++/// in it, followed only by ASCII decimal digits up to the end. Stricter than
++/// GTK's `strtoul`: no sign, no hex or octal prefix, nothing after the digits.
++/// `None` when there is none, or when it is not a `u32`.
++pub(super) fn startup_id_timestamp(id: &str) -> Option<u32> {
++    let digits = &id[id.rfind("_TIME")? + "_TIME".len()..];
++    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
++        return None;
++    }
++    digits.parse().ok()
++}
++
++/// The `remove:` message for `id`, as the 20-byte chunks of the client
++/// messages that carry it: the text, then a NUL that ends it, then zeros up
++/// to the end of the last chunk. The id is quoted, with `"` and `\` escaped.
++pub(super) fn startup_remove_chunks(id: &str) -> Vec<[u8; CHUNK]> {
++    let mut message = b"remove: ID=\"".to_vec();
++    for byte in id.bytes() {
++        if byte == b'"' || byte == b'\\' {
++            message.push(b'\\');
++        }
++        message.push(byte);
++    }
++    message.extend_from_slice(b"\"\0");
++    message
++        .chunks(CHUNK)
++        .map(|piece| {
++            let mut chunk = [0; CHUNK];
++            chunk[..piece.len()].copy_from_slice(piece);
++            chunk
++        })
++        .collect()
++}
++
++/// The requests that activate `window`: `_NET_ACTIVE_WINDOW` to the root,
++/// from an application (source 1), at the time of the handed startup id
++/// `token` when it has one, else `CurrentTime` (gpui's own request). With a
++/// token, then the `remove:` that ends its launch feedback.
++pub(super) fn send_activation<C: Connection>(
++    conn: &C,
++    root: xproto::Window,
++    window: xproto::Window,
++    atoms: &XcbAtoms,
++    token: Option<&str>,
++) -> Result<(), ConnectionError> {
++    let time = token
++        .and_then(startup_id_timestamp)
++        .unwrap_or(x11rb::CURRENT_TIME);
++    let data = [1, time, 0, 0, 0];
++    let message = ClientMessageEvent::new(32, window, atoms._NET_ACTIVE_WINDOW, data);
++    conn.send_event(
++        false,
++        root,
++        EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
++        message,
++    )?;
++    if let Some(token) = token {
++        send_startup_remove(conn, root, window, atoms, token)?;
++    }
++    Ok(())
++}
++
++/// A new, not yet mapped `window` launched with the handed startup id
++/// `token`: `_NET_STARTUP_ID`, which the window manager reads when the window
++/// is mapped. The `remove:` comes after the map (`send_startup_remove`).
++pub(super) fn set_startup_id<C: Connection>(
++    conn: &C,
++    window: xproto::Window,
++    atoms: &XcbAtoms,
++    token: &str,
++) -> Result<(), ConnectionError> {
++    conn.change_property8(
++        xproto::PropMode::REPLACE,
++        window,
++        atoms._NET_STARTUP_ID,
++        atoms.UTF8_STRING,
++        token.as_bytes(),
++    )?;
++    Ok(())
++}
++
++/// `remove: ID=<token>` as `_NET_STARTUP_INFO_BEGIN`, then
++/// `_NET_STARTUP_INFO` client messages to the root.
++pub(super) fn send_startup_remove<C: Connection>(
++    conn: &C,
++    root: xproto::Window,
++    window: xproto::Window,
++    atoms: &XcbAtoms,
++    token: &str,
++) -> Result<(), ConnectionError> {
++    for (n, chunk) in startup_remove_chunks(token).into_iter().enumerate() {
++        let kind = if n == 0 {
++            atoms._NET_STARTUP_INFO_BEGIN
++        } else {
++            atoms._NET_STARTUP_INFO
++        };
++        let message = ClientMessageEvent::new(8, window, kind, chunk);
++        conn.send_event(false, root, EventMask::PROPERTY_CHANGE, message)?;
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/src/linux/x11/window.rs b/src/linux/x11/window.rs
+index 4fde66f..4526af2 100644
+--- a/src/linux/x11/window.rs
++++ b/src/linux/x11/window.rs
+@@ -1,3 +1,6 @@
++// Modified for docxy (#2325): activation and new windows use a startup id handed over by
++// another process.
++
+ use anyhow::{Context as _, anyhow};
+ use x11rb::connection::RequestConnection;
+ 
+@@ -68,6 +71,9 @@ x11rb::atom_manager! {
+         _NET_WM_STATE_HIDDEN,
+         _NET_WM_STATE_FOCUSED,
+         _NET_ACTIVE_WINDOW,
++        _NET_STARTUP_ID,
++        _NET_STARTUP_INFO_BEGIN,
++        _NET_STARTUP_INFO,
+         _NET_WM_SYNC_REQUEST,
+         _NET_WM_SYNC_REQUEST_COUNTER,
+         _NET_WM_BYPASS_COMPOSITOR,
+@@ -286,6 +292,9 @@ pub struct X11WindowState {
+     pub handle: AnyWindowHandle,
+     last_insets: [u32; 4],
+     accesskit_adapter: Option<accesskit_unix::Adapter>,
++    /// A startup id handed over by another process (#2325), set as `_NET_STARTUP_ID`;
++    /// its `remove:` is sent once the window is mapped.
++    startup_id: Option<String>,
+ }
+ 
+ impl X11WindowState {
+@@ -811,6 +820,7 @@ impl X11WindowState {
+                 accesskit_adapter: None,
+                 counter_id: sync_request_counter,
+                 last_sync_counter: None,
++                startup_id: None,
+             })
+         });
+ 
+@@ -896,6 +906,12 @@ impl X11Window {
+         supports_xinput_gestures: bool,
+         is_bgr: bool,
+     ) -> anyhow::Result<Self> {
++        // Only a window the window manager manages takes a startup id handed over by another
++        // process (#2325); an override-redirect pop-up never does.
++        let takes_startup_id = matches!(
++            params.kind,
++            WindowKind::Normal | WindowKind::Floating | WindowKind::Dialog
++        );
+         let ptr = X11WindowStatePtr {
+             state: Rc::new(RefCell::new(X11WindowState::new(
+                 handle,
+@@ -923,6 +939,14 @@ impl X11Window {
+         let state = ptr.state.borrow_mut();
+         ptr.set_wm_properties(state)?;
+ 
++        // Taken only now that nothing can fail, so a window that is never made leaves the
++        // token for the next one. `_NET_STARTUP_ID` before the map, where the window manager
++        // reads it; `map_window` then sends the `remove:`.
++        if takes_startup_id && let Some(token) = crate::linux::take_activation_token() {
++            super::startup::set_startup_id(&**xcb, x_window, atoms, &token).log_err();
++            ptr.state.borrow_mut().startup_id = Some(token);
++        }
++
+         Ok(Self(ptr))
+     }
+ 
+@@ -1465,22 +1489,19 @@ impl PlatformWindow for X11Window {
+     }
+ 
+     fn activate(&self) {
+-        let data = [1, xproto::Time::CURRENT_TIME.into(), 0, 0, 0];
+-        let message = xproto::ClientMessageEvent::new(
+-            32,
+-            self.0.x_window,
+-            self.0.state.borrow().atoms._NET_ACTIVE_WINDOW,
+-            data,
+-        );
+-        self.0
+-            .xcb
+-            .send_event(
+-                false,
+-                self.0.state.borrow().x_root_window,
+-                xproto::EventMask::SUBSTRUCTURE_REDIRECT | xproto::EventMask::SUBSTRUCTURE_NOTIFY,
+-                message,
++        // With a startup id another process handed over, at its time, then its `remove:` (#2325).
++        let token = crate::linux::take_activation_token();
++        {
++            let state = self.0.state.borrow();
++            super::startup::send_activation(
++                &*self.0.xcb,
++                state.x_root_window,
++                self.0.x_window,
++                &state.atoms,
++                token.as_deref(),
+             )
+             .log_err();
++        }
+         self.0
+             .xcb
+             .set_input_focus(
+@@ -1578,6 +1599,21 @@ impl PlatformWindow for X11Window {
+             || "X11 MapWindow failed.",
+             self.0.xcb.map_window(self.0.x_window),
+         )?;
++        // The launch a handed startup id names ends once the window is mapped (#2325), as GTK
++        // ends it: the window manager matched the id to its sequence on the MapRequest.
++        let startup_id = self.0.state.borrow_mut().startup_id.take();
++        if let Some(startup_id) = startup_id {
++            let state = self.0.state.borrow();
++            super::startup::send_startup_remove(
++                &*self.0.xcb,
++                state.x_root_window,
++                self.0.x_window,
++                &state.atoms,
++                &startup_id,
++            )
++            .log_err();
++            xcb_flush(&self.0.xcb);
++        }
+         Ok(())
+     }
+ 
+diff --git b/src/linux/x11/xvfb.rs b/src/linux/x11/xvfb.rs
+new file mode 100644
+index 0000000..ffa91f1
+--- /dev/null
++++ b/src/linux/x11/xvfb.rs
+@@ -0,0 +1,63 @@
++// Added for docxy (#2325): the X11 tests' private Xvfb, moved out of the clipboard's
++// tests (#2282) to be shared.
++
++//! A private X server per test: never the developer's `DISPLAY`, and never one
++//! display for two tests, which run in parallel.
++
++use std::io::{BufRead, BufReader};
++use std::process::{Child, Command, Stdio};
++
++/// A private X server, killed on drop.
++pub(crate) struct Xvfb {
++    child: Child,
++    pub(crate) display: String,
++}
++
++impl Xvfb {
++    /// A fresh Xvfb on a free display it picks (`-displayfd`). `None`, with
++    /// a note, where there is no Xvfb, except under CI, which always has it:
++    /// there, a missing one fails the test.
++    pub(crate) fn start() -> Option<Self> {
++        let spawned = Command::new("Xvfb")
++            .args([
++                "-displayfd",
++                "1",
++                "-nolisten",
++                "tcp",
++                "-screen",
++                "0",
++                "64x64x24",
++            ])
++            .stdin(Stdio::null())
++            .stdout(Stdio::piped())
++            .stderr(Stdio::null())
++            .spawn();
++        let mut child = match spawned {
++            Ok(child) => child,
++            Err(e) => {
++                assert!(
++                    std::env::var_os("CI").is_none(),
++                    "Xvfb is needed under CI: {e}"
++                );
++                eprintln!("skipped: no Xvfb ({e})");
++                return None;
++            }
++        };
++        let mut line = String::new();
++        BufReader::new(child.stdout.take()?)
++            .read_line(&mut line)
++            .ok()?;
++        let n: u32 = line.trim().parse().expect("Xvfb printed its display");
++        Some(Xvfb {
++            child,
++            display: format!(":{n}"),
++        })
++    }
++}
++
++impl Drop for Xvfb {
++    fn drop(&mut self) {
++        let _ = self.child.kill();
++        let _ = self.child.wait();
++    }
++}
+diff --git a/src/linux/x11.rs b/src/linux/x11.rs
+index 5c7a0c2..6e6598e 100644
+--- a/src/linux/x11.rs
++++ b/src/linux/x11.rs
+@@ -1,9 +1,14 @@
++// Modified for docxy (#2325): activation with a handed startup id, and the tests' Xvfb.
++
+ mod client;
+ mod clipboard;
+ mod display;
+ mod event;
++mod startup;
+ mod window;
+ mod xim_handler;
++#[cfg(test)]
++mod xvfb;
+ 
+ pub(crate) use client::*;
+ pub(crate) use display::*;
 diff --git a/src/linux.rs b/src/linux.rs
-index 33393f7..3e80300 100644
+index 33393f7..7047a1d 100644
 --- a/src/linux.rs
 +++ b/src/linux.rs
-@@ -1,3 +1,5 @@
-+// Modified for docxy (#1966): `wayland_clipboard` made public.
+@@ -1,3 +1,7 @@
++// Modified for docxy (#1966): `wayland_clipboard` made public; the handed
++// activation token (#2325).
 +
++mod activation;
  mod dispatcher;
  mod headless;
  mod keyboard;
-@@ -20,6 +22,8 @@ pub(crate) use platform::*;
+@@ -13,6 +17,9 @@ mod x11;
+ #[cfg(any(feature = "wayland", feature = "x11"))]
+ mod xdg_desktop_portal;
+ 
++pub use activation::set_activation_token;
++#[cfg(any(feature = "wayland", feature = "x11"))]
++pub(crate) use activation::take_activation_token;
+ pub use dispatcher::*;
+ pub(crate) use headless::*;
+ pub(crate) use keyboard::*;
+@@ -20,6 +27,8 @@ pub(crate) use platform::*;
  #[cfg(any(feature = "wayland", feature = "x11"))]
  pub(crate) use text_system::*;
  #[cfg(feature = "wayland")]
