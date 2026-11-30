@@ -1,5 +1,6 @@
 // Modified for docxy (#1966): the clipboard's extra formats (`rich_clipboard`),
-// and a copy's images offered (#2282).
+// a copy's images offered (#2282), and a handed activation token for a new
+// toplevel (#2325).
 
 use std::{
     cell::{RefCell, RefMut},
@@ -392,7 +393,12 @@ pub(crate) enum PendingActivation {
 
 impl WaylandClientState {
     fn consume_startup_activation_token(&mut self, surface: &wl_surface::WlSurface) {
-        let Some(startup_activation_token) = self.startup_activation_token.take() else {
+        // The process's own startup token first, then one handed over by another process (#2325).
+        let Some(startup_activation_token) = self
+            .startup_activation_token
+            .take()
+            .or_else(crate::linux::take_activation_token)
+        else {
             return;
         };
         let Some(activation) = self.globals.activation.as_ref() else {

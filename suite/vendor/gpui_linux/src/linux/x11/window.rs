@@ -1,3 +1,6 @@
+// Modified for docxy (#2325): activation and new windows use a startup id handed over by
+// another process.
+
 use anyhow::{Context as _, anyhow};
 use x11rb::connection::RequestConnection;
 
@@ -68,6 +71,9 @@ x11rb::atom_manager! {
         _NET_WM_STATE_HIDDEN,
         _NET_WM_STATE_FOCUSED,
         _NET_ACTIVE_WINDOW,
+        _NET_STARTUP_ID,
+        _NET_STARTUP_INFO_BEGIN,
+        _NET_STARTUP_INFO,
         _NET_WM_SYNC_REQUEST,
         _NET_WM_SYNC_REQUEST_COUNTER,
         _NET_WM_BYPASS_COMPOSITOR,
@@ -636,6 +642,23 @@ impl X11WindowState {
                         &[atoms._NET_WM_STATE_MODAL],
                     ),
                 )?;
+            }
+
+            // A window the window manager manages takes a startup id handed over by another
+            // process (#2325) before it is mapped. An override-redirect pop-up never does.
+            if matches!(
+                params.kind,
+                WindowKind::Normal | WindowKind::Floating | WindowKind::Dialog
+            ) && let Some(token) = crate::linux::take_activation_token()
+            {
+                super::startup::send_new_window_startup_id(
+                    &**xcb,
+                    visual_set.root,
+                    x_window,
+                    atoms,
+                    &token,
+                )
+                .log_err();
             }
 
             check_reply(
@@ -1465,22 +1488,19 @@ impl PlatformWindow for X11Window {
     }
 
     fn activate(&self) {
-        let data = [1, xproto::Time::CURRENT_TIME.into(), 0, 0, 0];
-        let message = xproto::ClientMessageEvent::new(
-            32,
-            self.0.x_window,
-            self.0.state.borrow().atoms._NET_ACTIVE_WINDOW,
-            data,
-        );
-        self.0
-            .xcb
-            .send_event(
-                false,
-                self.0.state.borrow().x_root_window,
-                xproto::EventMask::SUBSTRUCTURE_REDIRECT | xproto::EventMask::SUBSTRUCTURE_NOTIFY,
-                message,
+        // With a startup id another process handed over, at its time, then its `remove:` (#2325).
+        let token = crate::linux::take_activation_token();
+        {
+            let state = self.0.state.borrow();
+            super::startup::send_activation(
+                &*self.0.xcb,
+                state.x_root_window,
+                self.0.x_window,
+                &state.atoms,
+                token.as_deref(),
             )
             .log_err();
+        }
         self.0
             .xcb
             .set_input_focus(

@@ -1,3 +1,5 @@
+// Modified for docxy (#2325): `activate` uses a token handed over by another process.
+
 use std::{
     cell::{Cell, Ref, RefCell, RefMut},
     ffi::c_void,
@@ -1569,9 +1571,17 @@ impl PlatformWindow for WaylandWindow {
     }
 
     fn activate(&self) {
+        let state = self.borrow();
+        // A token another process handed over (#2325) activates the window for real. Taken
+        // whatever the global: globals are bound once, so without it the token is never usable.
+        if let Some(token) = crate::linux::take_activation_token() {
+            if let Some(activation) = &state.globals.activation {
+                activation.activate(token, &state.surface);
+            }
+            return;
+        }
         // Try to request an activation token. Even though the activation is likely going to be rejected,
         // KWin and Mutter can use the app_id to visually indicate we're requesting attention.
-        let state = self.borrow();
         if let (Some(activation), Some(app_id)) = (&state.globals.activation, state.app_id.clone())
         {
             state.client.set_pending_activation(state.surface.id());
