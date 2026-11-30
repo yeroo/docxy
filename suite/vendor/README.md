@@ -38,7 +38,8 @@ token. On Wayland, `wayland/window.rs`'s `activate` activates with it, and
 `wayland/client.rs` gives it to a new toplevel after the process's own startup
 token. On X11, `x11/window.rs` (`activate` and new windows) sends what the new
 `x11/startup.rs` builds: `_NET_ACTIVE_WINDOW` at the startup id's time,
-`_NET_STARTUP_ID`, and the `remove:` message. Its tests run on the Xvfb of the
+`_NET_STARTUP_ID` before the map, and the `remove:` message (from
+`map_window` for a new window). Its tests run on the Xvfb of the
 new `x11/xvfb.rs`, moved out of `x11/clipboard/tests.rs`. Each
 modified file says so on its first line, except `src/linux/x11/clipboard.rs`,
 which says so right after its licence header (kept first); there the header's

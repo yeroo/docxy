@@ -4,9 +4,13 @@
 //! (`crate::linux::set_activation_token`). The id's `_TIME<n>` is the time of
 //! the launch the user made, which `_NET_ACTIVE_WINDOW` carries so that a
 //! window manager with focus-stealing prevention lets the window come to the
-//! front. A new window carries the id as `_NET_STARTUP_ID`. Either way, a
-//! `_NET_STARTUP_INFO` `remove:` message then ends the launcher's busy
-//! feedback (the freedesktop startup-notification spec).
+//! front. A new window carries the id as `_NET_STARTUP_ID`, set before the
+//! window is mapped: the window manager reads it on the MapRequest and matches
+//! it to the launch's live startup sequence. Then a `_NET_STARTUP_INFO`
+//! `remove:` message ends that sequence and the launcher's busy feedback (the
+//! freedesktop startup-notification spec): after `_NET_ACTIVE_WINDOW` for a
+//! running window, and only after the map for a new one (as GTK does), since a
+//! sequence removed first is no longer there for the window manager to match.
 
 use x11rb::{
     connection::Connection,
@@ -20,8 +24,9 @@ use super::XcbAtoms;
 /// The bytes of one `_NET_STARTUP_INFO` client message.
 const CHUNK: usize = 20;
 
-/// The X server time in a startup id ending in `_TIME<n>` (the last `_TIME`
-/// in it, followed only by decimal digits up to the end, as GTK reads it).
+/// The X server time in a startup id ending in `_TIME<n>`: the last `_TIME`
+/// in it, followed only by ASCII decimal digits up to the end. Stricter than
+/// GTK's `strtoul`: no sign, no hex or octal prefix, nothing after the digits.
 /// `None` when there is none, or when it is not a `u32`.
 pub(super) fn startup_id_timestamp(id: &str) -> Option<u32> {
     let digits = &id[id.rfind("_TIME")? + "_TIME".len()..];
@@ -83,10 +88,9 @@ pub(super) fn send_activation<C: Connection>(
 
 /// A new, not yet mapped `window` launched with the handed startup id
 /// `token`: `_NET_STARTUP_ID`, which the window manager reads when the window
-/// is mapped, then the `remove:` that ends its launch feedback.
-pub(super) fn send_new_window_startup_id<C: Connection>(
+/// is mapped. The `remove:` comes after the map (`send_startup_remove`).
+pub(super) fn set_startup_id<C: Connection>(
     conn: &C,
-    root: xproto::Window,
     window: xproto::Window,
     atoms: &XcbAtoms,
     token: &str,
@@ -98,12 +102,12 @@ pub(super) fn send_new_window_startup_id<C: Connection>(
         atoms.UTF8_STRING,
         token.as_bytes(),
     )?;
-    send_startup_remove(conn, root, window, atoms, token)
+    Ok(())
 }
 
 /// `remove: ID=<token>` as `_NET_STARTUP_INFO_BEGIN`, then
 /// `_NET_STARTUP_INFO` client messages to the root.
-fn send_startup_remove<C: Connection>(
+pub(super) fn send_startup_remove<C: Connection>(
     conn: &C,
     root: xproto::Window,
     window: xproto::Window,

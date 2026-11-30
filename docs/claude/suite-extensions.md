@@ -1149,9 +1149,13 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
     at `CurrentTime` as before. Then the startup-notification `remove:`
     (`_NET_STARTUP_INFO_BEGIN` and `_NET_STARTUP_INFO`, 20-byte chunks, NUL
     ended) ends the launcher's busy cursor. `set_input_focus` is unchanged.
-  - X11, a new `Normal`, `Floating` or `Dialog` window: `_NET_STARTUP_ID`
-    before the map, then `remove:`. The override-redirect `PopUp` never takes
-    it.
+  - X11, a new `Normal`, `Floating` or `Dialog` window: the token is taken
+    in `X11Window::new` after its last step that can fail, so a window that
+    fails leaves it for the next. `_NET_STARTUP_ID` is set then, before the
+    map. `remove:` is sent by `map_window`, after the MapWindow, as GTK does.
+    Mutter and KWin match the id to a live startup sequence on the
+    MapRequest, so a `remove:` sent first would leave the window no launch
+    time (#2325 r1). The override-redirect `PopUp` never takes it.
   - Without a token, the requests are gpui's own. The three startup atoms are
     interned with the others at start.
 - Tests:

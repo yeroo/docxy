@@ -160,10 +160,10 @@ index 62d972d..f5d971c 100644
 +pub use linux::wayland_clipboard;
 diff --git b/src/linux/activation.rs b/src/linux/activation.rs
 new file mode 100644
-index 0000000..2fc2f44
+index 0000000..35dff84
 --- /dev/null
 +++ b/src/linux/activation.rs
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,98 @@
 +// Added for docxy (#2325): an activation token handed over by another process.
 +
 +//! An activation token handed over by another process, kept for the next
@@ -190,8 +190,10 @@ index 0000000..2fc2f44
 +/// - the next new window: on Wayland, the next toplevel window (`PopUp`
 +///   included) once the process's own `XDG_ACTIVATION_TOKEN` has been used. On
 +///   X11, the next window the window manager manages (`Normal`, `Floating` or
-+///   `Dialog`, never the override-redirect `PopUp`). That window gets the
-+///   token as `_NET_STARTUP_ID`, plus the `remove:` message.
++///   `Dialog`, never the override-redirect `PopUp`), taken once the window
++///   is made. It gets the token as `_NET_STARTUP_ID` before it is mapped,
++///   and the `remove:` message only after the map: a sequence removed
++///   before it is no longer there for the window manager to match.
 +///
 +/// Callable from any thread: it only stores the token. A second call before
 +/// the token is used replaces it (the newest launch wins). An empty `token`
@@ -1767,10 +1769,10 @@ index 706e7b0..1289794 100644
 +mod tests;
 diff --git b/src/linux/x11/startup/tests.rs b/src/linux/x11/startup/tests.rs
 new file mode 100644
-index 0000000..094b6fb
+index 0000000..cce2af8
 --- /dev/null
 +++ b/src/linux/x11/startup/tests.rs
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,266 @@
 +// Added for docxy (#2325): activation with a handed startup id, on a private Xvfb.
 +
 +//! The startup id's time and `remove:` message, then the requests on the
@@ -2005,14 +2007,13 @@ index 0000000..094b6fb
 +}
 +
 +#[test]
-+fn a_new_window_carries_the_startup_id_then_removes_it() {
++fn a_new_window_carries_the_startup_id_and_its_remove_waits_for_the_map() {
 +    let Some(x) = Display::start() else { return };
 +    let id = "kde;host;1234;5678;\"quoted\" \\ id_TIME99";
-+    send_new_window_startup_id(&x.app, x.root, x.window, &x.atoms, id).expect("sent");
-+    let got = x.messages();
-+    assert_eq!(
-+        x.remove_text(&got),
-+        r#"remove: ID="kde;host;1234;5678;\"quoted\" \\ id_TIME99""#
++    set_startup_id(&x.app, x.window, &x.atoms, id).expect("sent");
++    assert!(
++        x.messages().is_empty(),
++        "no remove: before the map, or the window manager finds no sequence for the id"
 +    );
 +    let property = x
 +        .app
@@ -2030,22 +2031,33 @@ index 0000000..094b6fb
 +    assert_eq!(property.type_, x.atoms.UTF8_STRING);
 +    assert_eq!(property.format, 8);
 +    assert_eq!(property.value, id.as_bytes());
++
++    // What `map_window` sends after the MapWindow.
++    send_startup_remove(&x.app, x.root, x.window, &x.atoms, id).expect("sent");
++    assert_eq!(
++        x.remove_text(&x.messages()),
++        r#"remove: ID="kde;host;1234;5678;\"quoted\" \\ id_TIME99""#
++    );
 +}
 diff --git b/src/linux/x11/startup.rs b/src/linux/x11/startup.rs
 new file mode 100644
-index 0000000..bb417c1
+index 0000000..4900d55
 --- /dev/null
 +++ b/src/linux/x11/startup.rs
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,130 @@
 +// Added for docxy (#2325): activation with a startup id handed over by another process.
 +
 +//! An X11 window activated with a startup id that another process handed over
 +//! (`crate::linux::set_activation_token`). The id's `_TIME<n>` is the time of
 +//! the launch the user made, which `_NET_ACTIVE_WINDOW` carries so that a
 +//! window manager with focus-stealing prevention lets the window come to the
-+//! front. A new window carries the id as `_NET_STARTUP_ID`. Either way, a
-+//! `_NET_STARTUP_INFO` `remove:` message then ends the launcher's busy
-+//! feedback (the freedesktop startup-notification spec).
++//! front. A new window carries the id as `_NET_STARTUP_ID`, set before the
++//! window is mapped: the window manager reads it on the MapRequest and matches
++//! it to the launch's live startup sequence. Then a `_NET_STARTUP_INFO`
++//! `remove:` message ends that sequence and the launcher's busy feedback (the
++//! freedesktop startup-notification spec): after `_NET_ACTIVE_WINDOW` for a
++//! running window, and only after the map for a new one (as GTK does), since a
++//! sequence removed first is no longer there for the window manager to match.
 +
 +use x11rb::{
 +    connection::Connection,
@@ -2059,8 +2071,9 @@ index 0000000..bb417c1
 +/// The bytes of one `_NET_STARTUP_INFO` client message.
 +const CHUNK: usize = 20;
 +
-+/// The X server time in a startup id ending in `_TIME<n>` (the last `_TIME`
-+/// in it, followed only by decimal digits up to the end, as GTK reads it).
++/// The X server time in a startup id ending in `_TIME<n>`: the last `_TIME`
++/// in it, followed only by ASCII decimal digits up to the end. Stricter than
++/// GTK's `strtoul`: no sign, no hex or octal prefix, nothing after the digits.
 +/// `None` when there is none, or when it is not a `u32`.
 +pub(super) fn startup_id_timestamp(id: &str) -> Option<u32> {
 +    let digits = &id[id.rfind("_TIME")? + "_TIME".len()..];
@@ -2122,10 +2135,9 @@ index 0000000..bb417c1
 +
 +/// A new, not yet mapped `window` launched with the handed startup id
 +/// `token`: `_NET_STARTUP_ID`, which the window manager reads when the window
-+/// is mapped, then the `remove:` that ends its launch feedback.
-+pub(super) fn send_new_window_startup_id<C: Connection>(
++/// is mapped. The `remove:` comes after the map (`send_startup_remove`).
++pub(super) fn set_startup_id<C: Connection>(
 +    conn: &C,
-+    root: xproto::Window,
 +    window: xproto::Window,
 +    atoms: &XcbAtoms,
 +    token: &str,
@@ -2137,12 +2149,12 @@ index 0000000..bb417c1
 +        atoms.UTF8_STRING,
 +        token.as_bytes(),
 +    )?;
-+    send_startup_remove(conn, root, window, atoms, token)
++    Ok(())
 +}
 +
 +/// `remove: ID=<token>` as `_NET_STARTUP_INFO_BEGIN`, then
 +/// `_NET_STARTUP_INFO` client messages to the root.
-+fn send_startup_remove<C: Connection>(
++pub(super) fn send_startup_remove<C: Connection>(
 +    conn: &C,
 +    root: xproto::Window,
 +    window: xproto::Window,
@@ -2164,7 +2176,7 @@ index 0000000..bb417c1
 +#[cfg(test)]
 +mod tests;
 diff --git a/src/linux/x11/window.rs b/src/linux/x11/window.rs
-index 4fde66f..ec3c4d5 100644
+index 4fde66f..4526af2 100644
 --- a/src/linux/x11/window.rs
 +++ b/src/linux/x11/window.rs
 @@ -1,3 +1,6 @@
@@ -2184,31 +2196,53 @@ index 4fde66f..ec3c4d5 100644
          _NET_WM_SYNC_REQUEST,
          _NET_WM_SYNC_REQUEST_COUNTER,
          _NET_WM_BYPASS_COMPOSITOR,
-@@ -638,6 +644,23 @@ impl X11WindowState {
-                 )?;
-             }
+@@ -286,6 +292,9 @@ pub struct X11WindowState {
+     pub handle: AnyWindowHandle,
+     last_insets: [u32; 4],
+     accesskit_adapter: Option<accesskit_unix::Adapter>,
++    /// A startup id handed over by another process (#2325), set as `_NET_STARTUP_ID`;
++    /// its `remove:` is sent once the window is mapped.
++    startup_id: Option<String>,
+ }
  
-+            // A window the window manager manages takes a startup id handed over by another
-+            // process (#2325) before it is mapped. An override-redirect pop-up never does.
-+            if matches!(
-+                params.kind,
-+                WindowKind::Normal | WindowKind::Floating | WindowKind::Dialog
-+            ) && let Some(token) = crate::linux::take_activation_token()
-+            {
-+                super::startup::send_new_window_startup_id(
-+                    &**xcb,
-+                    visual_set.root,
-+                    x_window,
-+                    atoms,
-+                    &token,
-+                )
-+                .log_err();
-+            }
+ impl X11WindowState {
+@@ -811,6 +820,7 @@ impl X11WindowState {
+                 accesskit_adapter: None,
+                 counter_id: sync_request_counter,
+                 last_sync_counter: None,
++                startup_id: None,
+             })
+         });
+ 
+@@ -896,6 +906,12 @@ impl X11Window {
+         supports_xinput_gestures: bool,
+         is_bgr: bool,
+     ) -> anyhow::Result<Self> {
++        // Only a window the window manager manages takes a startup id handed over by another
++        // process (#2325); an override-redirect pop-up never does.
++        let takes_startup_id = matches!(
++            params.kind,
++            WindowKind::Normal | WindowKind::Floating | WindowKind::Dialog
++        );
+         let ptr = X11WindowStatePtr {
+             state: Rc::new(RefCell::new(X11WindowState::new(
+                 handle,
+@@ -923,6 +939,14 @@ impl X11Window {
+         let state = ptr.state.borrow_mut();
+         ptr.set_wm_properties(state)?;
+ 
++        // Taken only now that nothing can fail, so a window that is never made leaves the
++        // token for the next one. `_NET_STARTUP_ID` before the map, where the window manager
++        // reads it; `map_window` then sends the `remove:`.
++        if takes_startup_id && let Some(token) = crate::linux::take_activation_token() {
++            super::startup::set_startup_id(&**xcb, x_window, atoms, &token).log_err();
++            ptr.state.borrow_mut().startup_id = Some(token);
++        }
 +
-             check_reply(
-                 || "X11 ChangeProperty32 setting protocols failed.",
-                 xcb.change_property32(
-@@ -1465,22 +1488,19 @@ impl PlatformWindow for X11Window {
+         Ok(Self(ptr))
+     }
+ 
+@@ -1465,22 +1489,19 @@ impl PlatformWindow for X11Window {
      }
  
      fn activate(&self) {
@@ -2242,6 +2276,28 @@ index 4fde66f..ec3c4d5 100644
          self.0
              .xcb
              .set_input_focus(
+@@ -1578,6 +1599,21 @@ impl PlatformWindow for X11Window {
+             || "X11 MapWindow failed.",
+             self.0.xcb.map_window(self.0.x_window),
+         )?;
++        // The launch a handed startup id names ends once the window is mapped (#2325), as GTK
++        // ends it: the window manager matched the id to its sequence on the MapRequest.
++        let startup_id = self.0.state.borrow_mut().startup_id.take();
++        if let Some(startup_id) = startup_id {
++            let state = self.0.state.borrow();
++            super::startup::send_startup_remove(
++                &*self.0.xcb,
++                state.x_root_window,
++                self.0.x_window,
++                &state.atoms,
++                &startup_id,
++            )
++            .log_err();
++            xcb_flush(&self.0.xcb);
++        }
+         Ok(())
+     }
+ 
 diff --git b/src/linux/x11/xvfb.rs b/src/linux/x11/xvfb.rs
 new file mode 100644
 index 0000000..ffa91f1

@@ -24,8 +24,10 @@ static HANDED: Mutex<Option<String>> = Mutex::new(None);
 /// - the next new window: on Wayland, the next toplevel window (`PopUp`
 ///   included) once the process's own `XDG_ACTIVATION_TOKEN` has been used. On
 ///   X11, the next window the window manager manages (`Normal`, `Floating` or
-///   `Dialog`, never the override-redirect `PopUp`). That window gets the
-///   token as `_NET_STARTUP_ID`, plus the `remove:` message.
+///   `Dialog`, never the override-redirect `PopUp`), taken once the window
+///   is made. It gets the token as `_NET_STARTUP_ID` before it is mapped,
+///   and the `remove:` message only after the map: a sequence removed
+///   before it is no longer there for the window manager to match.
 ///
 /// Callable from any thread: it only stores the token. A second call before
 /// the token is used replaces it (the newest launch wins). An empty `token`

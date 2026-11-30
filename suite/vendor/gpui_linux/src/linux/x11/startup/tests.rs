@@ -232,14 +232,13 @@ fn a_startup_id_without_a_time_activates_now_and_still_removes_it() {
 }
 
 #[test]
-fn a_new_window_carries_the_startup_id_then_removes_it() {
+fn a_new_window_carries_the_startup_id_and_its_remove_waits_for_the_map() {
     let Some(x) = Display::start() else { return };
     let id = "kde;host;1234;5678;\"quoted\" \\ id_TIME99";
-    send_new_window_startup_id(&x.app, x.root, x.window, &x.atoms, id).expect("sent");
-    let got = x.messages();
-    assert_eq!(
-        x.remove_text(&got),
-        r#"remove: ID="kde;host;1234;5678;\"quoted\" \\ id_TIME99""#
+    set_startup_id(&x.app, x.window, &x.atoms, id).expect("sent");
+    assert!(
+        x.messages().is_empty(),
+        "no remove: before the map, or the window manager finds no sequence for the id"
     );
     let property = x
         .app
@@ -257,4 +256,11 @@ fn a_new_window_carries_the_startup_id_then_removes_it() {
     assert_eq!(property.type_, x.atoms.UTF8_STRING);
     assert_eq!(property.format, 8);
     assert_eq!(property.value, id.as_bytes());
+
+    // What `map_window` sends after the MapWindow.
+    send_startup_remove(&x.app, x.root, x.window, &x.atoms, id).expect("sent");
+    assert_eq!(
+        x.remove_text(&x.messages()),
+        r#"remove: ID="kde;host;1234;5678;\"quoted\" \\ id_TIME99""#
+    );
 }
