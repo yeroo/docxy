@@ -513,7 +513,6 @@ impl Docxy {
     pub(crate) fn toggle_extension(
         &mut self,
         id: &str,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
         let Some(row) = rows(cx).into_iter().find(|r| r.id == id) else {
@@ -799,8 +798,8 @@ impl Docxy {
                 .child(crate::probe(&self.probes, enabled_probe(&row.id)))
                 .child(check(on))
                 .child(div().text_color(fg).child("Enabled"))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if let Err(e) = this.toggle_extension(&id, window, cx) {
+                .on_click(cx.listener(move |this, _, _window, cx| {
+                    if let Err(e) = this.toggle_extension(&id, cx) {
                         this.set_status(e);
                     }
                 }));

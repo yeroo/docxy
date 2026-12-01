@@ -6787,7 +6787,7 @@ fn dispatch_verb(
                 "read" => {}
                 "toggle" => {
                     app.refuse_under_dialog()?;
-                    app.toggle_extension(arg_str(args, "id")?, window, cx)?;
+                    app.toggle_extension(arg_str(args, "id")?, cx)?;
                 }
                 "field" => {
                     app.refuse_under_dialog()?;
