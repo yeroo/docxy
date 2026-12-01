@@ -77,10 +77,23 @@ test issue 2328 a value the plugin refuses stays saved and the status says why
   assert reply.sections.0.fields.2.value is fail
   call backstage {"action":"close"}
   assert status is "Fixture Plugin: settings not applied: the prefix 'fail' is refused"
-  # Back to the defaults for the next test.
+  # Back to the defaults for the next test, and checked: the prefix
+  # emptied in its dialog, the others stepped back.
+  call backstage {"action":"open"}
+  call pointer-wheel {"region":"backstage-content","dy":-6000}
+  shot window
+  call pointer-click {"region":"bs-plugset:yppx_fixture:prefix"}
+  call real-key {"key":"ctrl+a"}
+  call real-key {"key":"backspace"}
+  call dialog-click {"button":"OK"}
   call ext-settings {"action":"field","key":"yppx_fixture","field":"verbose"}
   call ext-settings {"action":"field","key":"yppx_fixture","field":"mode"}
   call ext-settings {"action":"field","key":"yppx_fixture","field":"level","by":-1}
+  assert reply.sections.0.fields.0.value is false
+  assert reply.sections.0.fields.1.value is fast
+  assert reply.sections.0.fields.2.value is ""
+  assert reply.sections.0.fields.3.value is 3
+  call backstage {"action":"close"}
 
 test issue 2328 the plugin's switch is saved and takes effect at the next start
   open copy:../fixtures/project-clipboard.xml

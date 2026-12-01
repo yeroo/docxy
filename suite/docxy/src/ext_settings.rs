@@ -369,8 +369,8 @@ fn store_value(saved: &mut Saved, key: &str, field: &str, value: &PJson) {
 }
 
 /// The value a click on field `f` gives after `now`: a checkbox flips, a
-/// choice goes to the next (the first after the last), a number steps by
-/// `by` steps within its range. `None` for text, which its dialog edits.
+/// choice goes to the next (the first after the last), a number moves `by`
+/// steps on its step grid (from `min`, or 0) within its range. `None` for text, which its dialog edits.
 pub(crate) fn next_value(f: &SettingsField, now: &PJson, by: i32) -> Option<PJson> {
     match &f.kind {
         SettingsKind::Checkbox { .. } => Some(PJson::Bool(!now.as_bool().unwrap_or(false))),
@@ -382,7 +382,17 @@ pub(crate) fn next_value(f: &SettingsField, now: &PJson, by: i32) -> Option<PJso
             Some(PJson::Str(choices[at].0.clone()))
         }
         SettingsKind::Number { min, max, step, .. } => {
-            let mut n = now.as_f64().unwrap_or(0.0) + f64::from(by) * step;
+            // On the step grid from `min` (or 0), so 0.1 steps give 0.3, not
+            // 0.30000000000000004; past the last step it stops at the limit.
+            let base = min.unwrap_or(0.0);
+            // An off-grid value goes to the next grid point the way pressed.
+            let at = (now.as_f64().unwrap_or(base) - base) / step;
+            let k = if by >= 0 {
+                (at + 1e-9).floor()
+            } else {
+                (at - 1e-9).ceil()
+            } + f64::from(by);
+            let mut n = ((base + k * step) * 1e9).round() / 1e9;
             if let Some(lo) = min {
                 n = n.max(*lo);
             }
@@ -587,13 +597,23 @@ impl Docxy {
                 return Some(Ok(()));
             }
         }
-        self.close_ext_tabs(&matches, window, cx);
+        // Every window closes its tabs of it; one that keeps a tab all the
+        // same leaves the extension on, a live surface of it being there.
+        let mut all = self.close_ext_tabs(&matches, window, cx);
         for (_, view, handle) in &others {
-            let _ = handle.update(cx, |_, window, cx| {
-                view.update(cx, |this, cx| this.close_ext_tabs(&matches, window, cx))
-            });
+            all &= handle
+                .update(cx, |_, window, cx| {
+                    view.update(cx, |this, cx| this.close_ext_tabs(&matches, window, cx))
+                        .unwrap_or(true)
+                })
+                .unwrap_or(true);
         }
-        self.set_extension_on(id, false, window, cx);
+        if all {
+            self.set_extension_on(id, false, window, cx);
+        } else {
+            self.set_status("Not turned off: a tab of it is still open");
+            cx.notify();
+        }
         Some(Ok(()))
     }
 
@@ -630,17 +650,16 @@ impl Docxy {
         cx: &App,
     ) -> Result<(), String> {
         let (f, saved) = plugin_field(key, field, cx)?;
-        let PJson::Str(now) = field_value(&saved, key, &f) else {
-            return Err(format!("{field} is not a text field"));
-        };
         if !matches!(f.kind, SettingsKind::Text { .. }) {
             return Err(format!("{field} is not a text field"));
         }
+        let now = field_value(&saved, key, &f);
+        let now = now.as_str().unwrap_or_default();
         let d = text_dialog(
             crate::plugin_ui::intern(key),
             crate::plugin_ui::intern(field),
             &f.label,
-            &now,
+            now,
         );
         self.active_dialogs_mut().push(d);
         Ok(())
@@ -822,7 +841,7 @@ impl Docxy {
                 .px_2()
                 .rounded(px(3.))
                 .border_1()
-                .border_color(hsla_u(crate::accent::mark()))
+                .border_color(crate::hsla_u(crate::accent::mark()))
                 .text_color(fg)
                 .child(text)
         };
@@ -885,7 +904,7 @@ impl Docxy {
                                 .px_2()
                                 .rounded(px(3.))
                                 .border_1()
-                                .border_color(hsla_u(crate::accent::chrome().mark))
+                                .border_color(crate::hsla_u(crate::accent::chrome().mark))
                                 .cursor_pointer()
                                 .hover(|d| d.bg(sidebar))
                                 .text_color(fg)
@@ -905,10 +924,6 @@ impl Docxy {
         }
         col.into_any_element()
     }
-}
-
-fn hsla_u(c: u32) -> Hsla {
-    crate::hsla_u(c)
 }
 
 /// Plugin `key`'s field `field` and the saved settings now.

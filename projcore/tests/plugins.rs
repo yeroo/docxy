@@ -1289,3 +1289,28 @@ fn the_fixture_has_settings_and_may_be_switched_off() {
     assert!(nameless.settings.is_empty());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// One library per key (#2328): the fixture in two directories loads once,
+/// from the later one, and the earlier is skipped with the reason.
+#[test]
+fn a_library_shadowed_by_a_later_one_of_its_key_is_skipped() {
+    let first = fixture_plugin::plugin_dir("projcore-plugin-key-a");
+    let second = fixture_plugin::plugin_dir("projcore-plugin-key-b");
+    let loaded = load_plugins_for(&[first.clone(), second.clone()], None);
+    assert_eq!(loaded.plugins.len(), 1);
+    assert!(
+        loaded.plugins[0].path.starts_with(&second),
+        "{:?}",
+        loaded.plugins[0].path
+    );
+    assert_eq!(loaded.formats.len(), 1);
+    assert_eq!(loaded.errors.len(), 1, "{:?}", loaded.errors);
+    assert!(
+        loaded.errors[0].contains("same key (yppx_fixture)"),
+        "{}",
+        loaded.errors[0]
+    );
+    assert!(loaded.skipped[0].0.starts_with(&first));
+    let _ = std::fs::remove_dir_all(first);
+    let _ = std::fs::remove_dir_all(second);
+}

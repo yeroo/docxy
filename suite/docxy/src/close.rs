@@ -713,6 +713,13 @@ fn prompt_dialog_target(tab: &DocTab, d: &Dialog) -> Result<PromptSave, String> 
     )
 }
 
+/// The first tab whose kind `matches` with a dialog open over it, which
+/// its close would refuse (#2328: turning its extension off asks it first).
+pub(crate) fn first_under_dialog(tabs: &[DocTab], matches: &dyn Fn(Kind) -> bool) -> Option<usize> {
+    tabs.iter()
+        .position(|t| matches(t.kind) && t.dialogs.is_open())
+}
+
 pub(crate) fn remove_tab(tabs: &mut Vec<DocTab>, active: &mut usize, i: usize) -> DocTab {
     let removed = tabs.remove(i);
     if *active >= tabs.len() {
@@ -789,15 +796,27 @@ impl Docxy {
     }
 
     /// Asks each tab whose kind `matches` whether it may close, in tab
-    /// order, before an extension is switched off (#2328); at the first
-    /// refusal that tab comes to the front ([`Self::ext_close_refused`]) and
-    /// the rest are not asked. Whether every one agreed.
+    /// order, before an extension is switched off (#2328). A tab with a
+    /// dialog open over it refuses, as its own close would: it comes to the
+    /// front with its dialog ([`Self::refuse_close_under_dialog`], File left
+    /// so it shows). At the first refusal that tab comes to the front
+    /// ([`Self::ext_close_refused`]) and the rest are not asked. Whether
+    /// every one agreed.
     pub(crate) fn ext_tabs_may_close(
         &mut self,
         matches: &dyn Fn(Kind) -> bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if let Some(i) = first_under_dialog(&self.tabs, matches) {
+            if self.backstage {
+                self.info_edit_apply_now();
+                self.backstage = false;
+            }
+            self.refuse_close_under_dialog(i, window, cx);
+            cx.notify();
+            return false;
+        }
         (0..self.tabs.len())
             .filter(|&i| matches(self.tabs[i].kind))
             .collect::<Vec<_>>()
@@ -808,19 +827,21 @@ impl Docxy {
     /// Closes every tab whose kind `matches` (#2328), last first, as the
     /// single-tab close does, without asking them again: the extension is
     /// being switched off and each one agreed
-    /// ([`Self::ext_tabs_may_close`]).
+    /// ([`Self::ext_tabs_may_close`]). Whether none is left: a close
+    /// refused all the same keeps its tab, and the extension stays on.
     pub(crate) fn close_ext_tabs(
         &mut self,
         matches: &dyn Fn(Kind) -> bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         for i in (0..self.tabs.len()).rev() {
             if matches(self.tabs[i].kind) {
                 self.close_tab_asking(i, None, false, window, cx);
             }
         }
         cx.notify();
+        !self.tabs.iter().any(|t| matches(t.kind))
     }
 
     /// A window close or Quit that would not ask (`asked` false) and a PDF

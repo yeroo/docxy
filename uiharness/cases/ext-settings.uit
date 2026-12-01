@@ -9,7 +9,8 @@
 # `ext-settings` reads the sections, the switches and the fixture's view.
 # Off, an extension has no File > New card and no new tab; with tabs of it
 # open, turning it off asks, then asks each tab whether it may close
-# (`ext-hold` makes the fixture's refuse) and closes them all, or none. The
+# (`ext-hold` makes the fixture's refuse; a dialog open over one refuses too)
+# and closes them all, or none. The
 # switch surviving a restart, and a session's tabs of an extension that is
 # off or not registered held and restored, are
 # `uiharness/tests/ext_settings_restart.rs` and the `ext_settings` unit
@@ -214,4 +215,47 @@ test issue 2328 turning Mail off asks every window's Mail tab first and closes t
   assert windows is 1
   call ext-settings {"action":"toggle","id":"mail"}
   assert reply.sections.0.enabled is true
+  call backstage {"action":"close"}
+
+test issue 2328 a tab of the extension with a dialog open stops turning it off
+  call backstage {"action":"open"}
+  call backstage-page {"page":"new"}
+  call new-card {"card":"new-ext-card:fixture"}
+  shot window
+  call window-new {"tab":1}
+  assert windows is 2
+  # Window ids are not reused: the case before had window 2.
+  assert window is 3
+  # A dialog over window 2's Fixture tab, as its close would refuse.
+  call user-name {}
+  call window-select {"window":1}
+  call backstage {"action":"open"}
+  call ext-settings {"action":"toggle","id":"fixture"}
+  call dialog-read {}
+  assert reply.text is "Turn off Fixture Options? Its open tab will close."
+  call dialog-click {"button":"OK"}
+  # Nothing closed, the switch still on.
+  call ext-settings {}
+  assert reply.sections.1.enabled is true
+  call window-select {"window":3}
+  call tab-list {}
+  assert reply.count is 1
+  assert reply.tabs.0.kind is fixture
+  call dialog-read {}
+  assert reply.title is User name
+  call dialog-click {"button":"Cancel"}
+  # Answered, the same OK closes it.
+  call window-select {"window":1}
+  call backstage {"action":"open"}
+  call ext-settings {"action":"toggle","id":"fixture"}
+  call dialog-click {"button":"OK"}
+  call ext-settings {}
+  assert reply.sections.1.enabled is false
+  call window-select {"window":3}
+  call tab-list {}
+  assert reply.count is 0
+  call close-window {}
+  assert windows is 1
+  call ext-settings {"action":"toggle","id":"fixture"}
+  assert reply.sections.1.enabled is true
   call backstage {"action":"close"}

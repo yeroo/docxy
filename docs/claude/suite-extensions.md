@@ -1007,8 +1007,9 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
   save. `restore_tab_content` reads `ext_kind` only on a `Look` row; on any
   other it is a hand edit, the row restores by its `kind` and the id is
   dropped, so no document becomes a placeholder. A restored Ext tab is a
-  placeholder with its saved title, whatever the build registers; an
-  unregistered one stays so and is written back with its id.
+  placeholder with its saved title. Since #2328 a row of a kind the build
+  does not register, or has switched off, is held at restore instead
+  (`ext_settings::split_held`, below) and written back with its id.
 - `attach_ext_surfaces` (every render) asks `attach_step`, a pure fn: a
   placeholder Look tab asks the Mail factory (refusal prefix `Mail: `), a
   registered Ext tab its kind's (prefix `<name>: `, matched without
@@ -1022,8 +1023,9 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
   (`ext_ribbon::suite_theme_for_tab`), at attach and in `tell_ext_theme`;
   `ext::suite_theme` stays Mail's, `ext::suite_theme_for(id, cx)` is a
   kind's.
-- File > New: `new_cards(cx)` (`new_cards_of(kinds)`, pure) is the four
-  `NEW_CARDS` then one card per registered kind, id `new-ext-card:<id>`;
+- File > New: `new_cards(cx)` (`new_cards_of(mail, kinds)`, pure) is the
+  three suite `NEW_CARDS`, Mail's when Mail is registered and on (#2328),
+  then one card per registered kind that is on, id `new-ext-card:<id>`;
   the row wraps (`flex_wrap`). A kind's icon on the card sits in an
   `h_flex` with a zero-width space so its row has the text glyphs' line
   height and every card's name lines up; on the tab chip it replaces the
@@ -1148,8 +1150,9 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
   `bs-ext-enabled:<id>`, click handler `toggle_extension`), then the body at
   half opacity while off. A Rust extension's view is made once per window
   (`Docxy::ext_setting_views`) by `ensure_ext_setting_views` in `render`
-  before File draws (the factory needs the window), whether or not it is
-  on. `apply_theme` notifies them (`notify_ext_setting_views`), and they
+  before File draws a page that may be its Settings (not New, the Start
+  screen among them, Account or an extension's page; the factory needs the
+  window), whether or not it is on. `apply_theme` notifies them (`notify_ext_setting_views`), and they
   read `ext::suite_theme`.
 - Saved: `session.json`'s `extensions_off` (ids, an unregistered one kept)
   and `plugin_settings` (key, then field, to value), both left out while

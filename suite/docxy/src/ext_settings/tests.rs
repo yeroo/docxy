@@ -433,10 +433,15 @@ fn a_click_steps_a_fields_value() {
         next_value(f("mode"), &PJson::str("thorough"), 0),
         Some(PJson::str("fast"))
     );
-    // In steps of 2, within 0 to 10.
+    // In steps of 2 from 0, within 0 to 10: the default 3 is off the grid,
+    // so + gives 4 and − gives 2.
+    assert_eq!(
+        next_value(f("level"), &PJson::Num(3.0), -1),
+        Some(PJson::Num(2.0))
+    );
     assert_eq!(
         next_value(f("level"), &PJson::Num(3.0), 1),
-        Some(PJson::Num(5.0))
+        Some(PJson::Num(4.0))
     );
     assert_eq!(
         next_value(f("level"), &PJson::Num(9.0), 1),
@@ -451,6 +456,28 @@ fn a_click_steps_a_fields_value() {
         None,
         "its dialog edits it"
     );
+    // On the grid from min, without float drift, the limits reachable.
+    let tenths = SettingsSchema::parse(
+        r#"{"sections":[{"fields":[{"id":"t","label":"T","kind":"number",
+        "default":0.2,"min":0,"max":1,"step":0.1},
+        {"id":"o","label":"O","kind":"number","default":4,"min":1,"max":10,"step":3}]}]}"#,
+    )
+    .unwrap();
+    let t = tenths.field("t").unwrap();
+    assert_eq!(next_value(t, &PJson::Num(0.2), 1), Some(PJson::Num(0.3)));
+    assert_eq!(next_value(t, &PJson::Num(0.9), 1), Some(PJson::Num(1.0)));
+    assert_eq!(next_value(t, &PJson::Num(1.0), 1), Some(PJson::Num(1.0)));
+    let mut v = PJson::Num(0.0);
+    for _ in 0..7 {
+        v = next_value(t, &v, 1).unwrap();
+    }
+    assert_eq!(v, PJson::Num(0.7));
+    // A grid from min 1 in 3s: 1, 4, 7, 10; an off-grid value snaps first.
+    let o = tenths.field("o").unwrap();
+    assert_eq!(next_value(o, &PJson::Num(2.0), 1), Some(PJson::Num(4.0)));
+    assert_eq!(next_value(o, &PJson::Num(7.0), 1), Some(PJson::Num(10.0)));
+    assert_eq!(next_value(o, &PJson::Num(10.0), 1), Some(PJson::Num(10.0)));
+    assert_eq!(next_value(o, &PJson::Num(4.0), -1), Some(PJson::Num(1.0)));
     assert_eq!(shown(f("mode"), &PJson::str("thorough")), "Thorough");
     assert_eq!(shown(f("level"), &PJson::Num(7.0)), "7");
     assert_eq!(shown(f("prefix"), &PJson::str("")), "(none)");

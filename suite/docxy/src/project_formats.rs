@@ -43,8 +43,9 @@ pub(crate) struct Formats {
     pub ui: Vec<Arc<UiPlugin>>,
     /// The libraries with settings (#2328), switched off or not.
     pub settings: Vec<Arc<PluginSettings>>,
-    /// Why a library's settings were not read or not applied at load
-    /// (`<file>: <why>`); the library loaded either way.
+    /// Why a library's settings were not read at load (`<path>: <why>`, from
+    /// the loader) or not applied (`<file name>: not applied: <why>`); the
+    /// library loaded either way.
     pub settings_errors: Vec<String>,
     /// Whether mppread's import still reads `.mpp` (no plugin took it), so
     /// an MPP12 file's status can say what that import keeps.
@@ -242,8 +243,10 @@ impl Formats {
             }
             let values = crate::ext_settings::plugin_values(saved, s.key(), s.schema());
             if let Err(e) = s.apply(&values) {
+                // `apply`'s message starts with the library's name already.
+                let why = e.strip_prefix(&format!("{}: ", s.name())).unwrap_or(&e);
                 self.settings_errors
-                    .push(format!("{}: not applied: {e}", s.name()));
+                    .push(format!("{}: not applied: {why}", s.name()));
             }
         }
     }

@@ -128,7 +128,9 @@ pub fn load_plugins_for(dirs: &[PathBuf], host: Option<Host>) -> Loaded {
 }
 
 /// [`load_plugins_for`], leaving the libraries whose [`plugin_key`] `off`
-/// names switched off (#2328): each is loaded and its schema read (its
+/// names switched off (#2328). Of two libraries with one key (the same file
+/// name in two directories), the later loads and the earlier is skipped
+/// with the reason. A library switched off is loaded and its schema read (its
 /// [`PluginInfo`] says `enabled: false`, and it is among
 /// [`Loaded::settings`]), but its formats and UI are not registered.
 /// A library's settings that cannot be read (one symbol of the two, a schema
@@ -141,6 +143,7 @@ pub fn load_plugins_with(
 ) -> Loaded {
     let mut loaded = Loaded::default();
     let mut seen = HashSet::new();
+    let mut found = Vec::new();
     for dir in dirs {
         let Ok(entries) = std::fs::read_dir(dir) else {
             continue;
@@ -153,33 +156,71 @@ pub fn load_plugins_with(
         paths.sort();
         for path in paths {
             let key = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-            if !seen.insert(key) {
-                continue;
+            if seen.insert(key) {
+                found.push(path);
             }
-            match load_plugin_for(&path, host) {
-                Ok(mut library) => {
-                    if let Some(e) = library.settings_error.take() {
-                        loaded
-                            .settings_errors
-                            .push(format!("{}: {e}", path.display()));
-                    }
-                    loaded.settings.extend(library.settings);
-                    if off(&library.info.key) {
-                        library.info.enabled = false;
-                    } else {
-                        loaded.formats.extend(library.formats);
-                        loaded.ui.extend(library.ui);
-                    }
-                    loaded.plugins.push(library.info);
+        }
+    }
+    // One library per key (#2328), as its settings and its switch are
+    // saved by key: the last one found, as a later directory's type takes
+    // over an earlier one's.
+    let (paths, shadowed) = last_by_key(found);
+    for (path, why) in shadowed {
+        loaded.errors.push(format!("{}: {why}", path.display()));
+        loaded.skipped.push((path, why));
+    }
+    for path in paths {
+        match load_plugin_for(&path, host) {
+            Ok(mut library) => {
+                if let Some(e) = library.settings_error.take() {
+                    loaded
+                        .settings_errors
+                        .push(format!("{}: {e}", path.display()));
                 }
-                Err(e) => {
-                    loaded.errors.push(format!("{}: {e}", path.display()));
-                    loaded.skipped.push((path, e));
+                loaded.settings.extend(library.settings);
+                if off(&library.info.key) {
+                    library.info.enabled = false;
+                } else {
+                    loaded.formats.extend(library.formats);
+                    loaded.ui.extend(library.ui);
                 }
+                loaded.plugins.push(library.info);
+            }
+            Err(e) => {
+                loaded.errors.push(format!("{}: {e}", path.display()));
+                loaded.skipped.push((path, e));
             }
         }
     }
     loaded
+}
+
+/// `paths` in order, keeping of each [`plugin_key`] only the last (#2328);
+/// each one left out, with why: another library of its key loads instead.
+fn last_by_key(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<(PathBuf, String)>) {
+    let key = |p: &Path| {
+        plugin_key(
+            &p.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        )
+    };
+    let mut kept = Vec::new();
+    let mut shadowed = Vec::new();
+    for (i, path) in paths.iter().enumerate() {
+        let k = key(path);
+        match paths[i + 1..].iter().rev().find(|later| key(later) == k) {
+            Some(later) => shadowed.push((
+                path.clone(),
+                format!(
+                    "not loaded: {} has the same key ({k}) and loads instead",
+                    later.display()
+                ),
+            )),
+            None => kept.push(path.clone()),
+        }
+    }
+    (kept, shadowed)
 }
 
 /// One library [`load_plugin_for`] loaded.
@@ -963,6 +1004,27 @@ mod tests {
         assert!(
             e.ends_with("yppx_settings_apply without yppx_settings_schema"),
             "{e}"
+        );
+    }
+
+    #[test]
+    fn of_two_libraries_with_one_key_the_later_loads() {
+        let suffix = std::env::consts::DLL_SUFFIX;
+        let p = |dir: &str, name: &str| PathBuf::from(dir).join(format!("{name}{suffix}"));
+        let (kept, shadowed) = last_by_key(vec![
+            p("a", "yppx_mpp"),
+            p("a", "yppx_other"),
+            p("b", "Yppx_Mpp"),
+            p("c", "yppx_mpp"),
+        ]);
+        assert_eq!(kept, [p("a", "yppx_other"), p("c", "yppx_mpp")]);
+        let shadowed: Vec<&Path> = shadowed.iter().map(|(p, _)| p.as_path()).collect();
+        assert_eq!(shadowed, [p("a", "yppx_mpp"), p("b", "Yppx_Mpp")]);
+        let (_, why) = &last_by_key(vec![p("a", "yppx_mpp"), p("c", "yppx_mpp")]).1[0];
+        assert!(
+            why.contains("same key (yppx_mpp)")
+                && why.contains(&p("c", "yppx_mpp").display().to_string()),
+            "{why}"
         );
     }
 

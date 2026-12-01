@@ -733,7 +733,9 @@ pub type SettingsFactory = Rc<dyn Fn(&mut Window, &mut App) -> AnyView>;
 /// height in the page's scrolling column.
 ///
 /// The view is made once per window, the first time File's Settings is
-/// drawn there, whether or not the extension is on (off, the suite dims it):
+/// drawn there (never for the Start screen, File > New, Account or an
+/// extension's own File page), whether or not the extension is on (off, the
+/// suite dims it):
 /// keep it light, and start no engine, sign-in or network for it. It is
 /// there whether or not a tab of the extension is open, unlike a
 /// [`TabSurface::backstage_pages`] page. The extension owns what it shows

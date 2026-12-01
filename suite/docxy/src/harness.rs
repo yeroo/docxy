@@ -6775,10 +6775,6 @@ fn dispatch_verb(
                 ("from", Json::Str(from.into())),
             ]))
         }
-        // The test extension's hold (#2260): while on, its tab refuses a
-        // close the user started. `{"on": bool}` sets it, no argument reads
-        // it; both reply `hold` and `may_close_calls`, how many times the
-        // suite asked this tab whether it may close.
         // File's Settings' extension sections (#2328), in order, as drawn:
         // each one's id, label, kind (`mail`, `ext`, `plugin`), switch, the
         // restart note, whether this window made its view, a plugin's fields
@@ -6802,6 +6798,10 @@ fn dispatch_verb(
             }
             Done::ok(ext_settings_json(app, cx))
         }
+        // The test extension's hold (#2260): while on, its tab refuses a
+        // close the user started. `{"on": bool}` sets it, no argument reads
+        // it; both reply `hold` and `may_close_calls`, how many times the
+        // suite asked this tab whether it may close.
         "ext-hold" => {
             let fixture = ext_fixture_view(app)?;
             let f = fixture.read(cx);

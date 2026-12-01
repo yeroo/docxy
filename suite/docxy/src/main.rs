@@ -6095,7 +6095,8 @@ struct Docxy {
     /// Shared by every window, as the control server is the app's.
     agent_control: bool,
     /// The extensions' settings views this window made (#2328), by
-    /// extension id: made the first time File's Settings is drawn here.
+    /// extension id: made the first time File is drawn here on a page that
+    /// may be its Settings (not New, Account or an extension's page).
     ext_setting_views: std::collections::HashMap<String, AnyView>,
     /// File › Options › Advanced › Editing for every sheet tab (#672),
     /// persisted in `session.json`: the source of truth. Each `SheetView`
@@ -49071,8 +49072,13 @@ impl Render for Docxy {
         let dialog = self.dialog_overlay(pal, cx);
 
         if self.backstage {
-            // The extensions' settings views, made with the window (#2328).
-            self.ensure_ext_setting_views(window, cx);
+            // The extensions' settings views (#2328), made with the window,
+            // before File's Settings page is drawn: not for New (the Start
+            // screen among them), Account or an extension's own page. Info
+            // and Export fall back to Settings without a tab to show.
+            if !(self.bs_new || self.bs_account || self.shown_ext_page(cx).is_some()) {
+                self.ensure_ext_setting_views(window, cx);
+            }
             let backstage = self.backstage_view(bg, fg, dim, sidebar, cx);
             return v_flex()
                 .size_full()
