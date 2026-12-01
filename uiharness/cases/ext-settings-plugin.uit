@@ -1,0 +1,104 @@
+# A format plugin's section in File's Settings (#2328). The `plugin` line
+# copies the test fixture plugin (projcore/tests/plugin_fixture) into the
+# sandbox's docxy/plugins. Its settings symbols describe "Fixture Plugin":
+# `verbose` (a checkbox, off), `mode` (a choice, Fast or Thorough), `prefix`
+# (text, empty) under General, and `level` (a number 0 to 10, 3) under
+# Limits. The suite draws them under the plugin's Enabled switch
+# (`bs-ext-enabled:plugin:yppx_fixture`), each row `bs-plugset:<key>:<id>`
+# (a number's buttons `:down` and `:up`), saves them in the session and
+# hands the plugin every value at once (`yppx_settings_apply`). The Fixture
+# group's launcher says the values it was given when they are not the
+# defaults; a prefix of `fail` is refused, said on the status line. The
+# plugin's switch waits for the next start, saying so. No extension is
+# registered here, so the plugin's is the only section.
+plugin yppx_fixture
+
+test issue 2328 the plugin's section lists its fields with their defaults
+  open copy:../fixtures/project-clipboard.xml
+  call backstage {"action":"open"}
+  call pointer-wheel {"region":"backstage-content","dy":-6000}
+  shot window
+  call ext-settings {}
+  assert reply.count is 1
+  assert reply.sections.0.id is plugin:yppx_fixture
+  assert reply.sections.0.label is Fixture Plugin
+  assert reply.sections.0.kind is plugin
+  assert reply.sections.0.enabled is true
+  assert reply.sections.0.restart_needed is false
+  assert reply.sections.0.fields.0.id is verbose
+  assert reply.sections.0.fields.0.value is false
+  assert reply.sections.0.fields.1.id is mode
+  assert reply.sections.0.fields.1.shown is Fast
+  assert reply.sections.0.fields.2.id is prefix
+  assert reply.sections.0.fields.2.shown is (none)
+  assert reply.sections.0.fields.3.id is level
+  assert reply.sections.0.fields.3.value is 3
+  call backstage {"action":"close"}
+
+test issue 2328 a field changed by a click reaches the plugin at once
+  open copy:../fixtures/project-clipboard.xml
+  call backstage {"action":"open"}
+  call pointer-wheel {"region":"backstage-content","dy":-6000}
+  shot window
+  call pointer-click {"region":"bs-plugset:yppx_fixture:verbose"}
+  call pointer-click {"region":"bs-plugset:yppx_fixture:mode"}
+  call pointer-click {"region":"bs-plugset:yppx_fixture:level:up"}
+  call pointer-click {"region":"bs-plugset:yppx_fixture:level:up"}
+  call pointer-click {"region":"bs-plugset:yppx_fixture:level:down"}
+  call ext-settings {}
+  assert reply.sections.0.fields.0.value is true
+  assert reply.sections.0.fields.1.value is thorough
+  assert reply.sections.0.fields.3.value is 4
+  # The text field opens its dialog, typed and confirmed with Enter.
+  call pointer-click {"region":"bs-plugset:yppx_fixture:prefix"}
+  call dialog-read {}
+  assert reply.title is Name prefix
+  call real-type {"text":"P-"}
+  call real-key {"key":"enter"}
+  call ext-settings {}
+  assert reply.sections.0.fields.2.value is P-
+  call backstage {"action":"close"}
+  call ribbon-layout {"tab":"Gantt Chart Format"}
+  shot window
+  shot window
+  call pointer-click {"region":"ribbon-launch:fixture format"}
+  assert status is Fixture: font launcher; settings {"verbose":true,"mode":"thorough","prefix":"P-","level":4}
+
+test issue 2328 a value the plugin refuses stays saved and the status says why
+  open copy:../fixtures/project-clipboard.xml
+  call backstage {"action":"open"}
+  call pointer-wheel {"region":"backstage-content","dy":-6000}
+  shot window
+  call pointer-click {"region":"bs-plugset:yppx_fixture:prefix"}
+  call real-key {"key":"ctrl+a"}
+  call real-type {"text":"fail"}
+  call dialog-click {"button":"OK"}
+  call ext-settings {}
+  assert reply.sections.0.fields.2.value is fail
+  call backstage {"action":"close"}
+  assert status is "Fixture Plugin: settings not applied: the prefix 'fail' is refused"
+  # Back to the defaults for the next test.
+  call ext-settings {"action":"field","key":"yppx_fixture","field":"verbose"}
+  call ext-settings {"action":"field","key":"yppx_fixture","field":"mode"}
+  call ext-settings {"action":"field","key":"yppx_fixture","field":"level","by":-1}
+
+test issue 2328 the plugin's switch is saved and takes effect at the next start
+  open copy:../fixtures/project-clipboard.xml
+  call backstage {"action":"open"}
+  call pointer-wheel {"region":"backstage-content","dy":-6000}
+  shot window
+  call pointer-click {"region":"bs-ext-enabled:plugin:yppx_fixture"}
+  call ext-settings {}
+  assert reply.sections.0.enabled is false
+  assert reply.sections.0.restart_needed is true
+  shot window
+  # Still loaded until then: its formats and its ribbon group stay.
+  call app-info {}
+  assert reply.plugins.loaded.0.formats.0 is fakeproj
+  assert reply.plugins.loaded.0.enabled is true
+  assert reply.plugins.loaded.0.settings is true
+  call pointer-click {"region":"bs-ext-enabled:plugin:yppx_fixture"}
+  call ext-settings {}
+  assert reply.sections.0.enabled is true
+  assert reply.sections.0.restart_needed is false
+  call backstage {"action":"close"}

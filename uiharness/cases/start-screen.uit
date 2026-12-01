@@ -15,7 +15,11 @@ test issue 806 an empty launch has no tab and the New page up
   assert reply.cards.1.name is Spreadsheet
   assert reply.cards.1.sub is "Blank workbook"
   assert reply.cards.2.name is Project
-  assert reply.cards.3.name is Mail
+  # No Mail card: the public build registers no Mail extension (#2328).
+  assert reply.cards.-1.name is Project
+  # Nor any section in Settings.
+  call ext-settings {}
+  assert reply.count is 0
 
 test issue 806 Back leaves New for the default File page and Close does nothing
   call backstage {"action":"close"}

@@ -135,6 +135,10 @@ pub(crate) fn plugins_json(formats: &Formats) -> Json {
                                 Json::Arr(p.formats.iter().cloned().map(Json::Str).collect()),
                             ),
                             ("ui", Json::Bool(p.ui)),
+                            // Switched off in Settings (#2328): loaded,
+                            // nothing registered.
+                            ("enabled", Json::Bool(p.enabled)),
+                            ("settings", Json::Bool(p.settings.is_some())),
                             (
                                 "built_against",
                                 p.target

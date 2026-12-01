@@ -1014,11 +1014,10 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
   registered Ext tab its kind's (prefix `<name>: `, matched without
   building a string), an unregistered one is never asked. A missing
   factory goes on to the next tab (it was a `return` with one kind).
-  `Docxy::new` runs `mark_unavailable_kinds` right after the restore, where
-  the registry is readable: each restored tab of a kind the build lacks gets
-  `<id>: not available in this build` on its status line, before any other
-  start-up notice. A later one (the active tab's "Plugin not loaded")
-  replaces it there; the placeholder body still says it. The
+  Since #2328 a session row of a kind the build lacks is held at restore,
+  not made a tab (below), so `mark_unavailable_kinds` and its "not
+  available in this build" status went; the placeholder body still says it
+  for such a tab, which nothing makes now. The
   theme a surface is told is its tab's kind's
   (`ext_ribbon::suite_theme_for_tab`), at attach and in `tell_ext_theme`;
   `ext::suite_theme` stays Mail's, `ext::suite_theme_for(id, cx)` is a
@@ -1039,8 +1038,9 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
   the chrome and in the theme its surface is told beside a Mail tab (and
   after a theme switch), its File pages and `CloseTab`, and New Window
   (the surface moved, `theme_calls` 2, not made again). The session round
-  trip, an unregistered kind and the four cards of `Extensions::default()`
-  are unit tests in `session_union_tests`. A new window follows the OS
+  trip, an unregistered kind and the cards of `Extensions::default()` (three
+  since #2328: no Mail card without a Mail extension) are unit tests in
+  `session_union_tests`. A new window follows the OS
   appearance under Auto, so the New Window test sets Light.
 
 ## A tab refusing its close (#2260)
@@ -1122,6 +1122,99 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
   `ext_doc_view_api.rs` holds the method to the public API.
 - Not done: asking the Ext tabs again after a window close's document
   questions (an extension's own window could take work while they are up).
+
+## Extension settings and the Enabled switch (#2328)
+
+- File's Settings (the default Open page; the suite has no separate Options)
+  shows, after `bs-agent-control`, an "Extensions" heading and one section
+  per registered extension, in registration order: Mail (with a Mail
+  factory), each `ExtKind`, each loaded `yppx_*` format plugin. No
+  extension draws no heading (`Extensions::default()`, `start-screen.uit`).
+  `ext_settings.rs` holds it all; `rows_of` composes the sections (pure).
+- Ids: `mail`, a kind's id, `plugin:<key>`, the key being
+  `projcore::formats::plugin::plugin_key` (the file name lower-cased, no
+  library extension). `bad_id` refuses `:` in a kind's id, so they never
+  meet. `ext::enabled(id, cx)`: registered and not switched off; false for
+  an id the build does not register. A host skips an off extension's own
+  pieces with it, its `ControlNamespace` among them: the suite does not.
+- API: `ext::SettingsSection::new(label, factory).icon(..)`
+  (`#[non_exhaustive]`; factory `Fn(&mut Window, &mut App) -> AnyView`),
+  on `ExtKind::settings` and `Extensions::mail_settings` (read only with
+  `mail`). It has no id of its own, unlike the issue's sketch: the
+  extension's id keys the switch. Without one a section is the switch
+  alone, titled with the kind's name or "Mail"; a section's icon falls back
+  to the kind's. `install` registers the icon (`Section::from_ext`).
+- Each section: a title row, the Enabled switch (probe and region
+  `bs-ext-enabled:<id>`, click handler `toggle_extension`), then the body at
+  half opacity while off. A Rust extension's view is made once per window
+  (`Docxy::ext_setting_views`) by `ensure_ext_setting_views` in `render`
+  before File draws (the factory needs the window), whether or not it is
+  on. `apply_theme` notifies them (`notify_ext_setting_views`), and they
+  read `ext::suite_theme`.
+- Saved: `session.json`'s `extensions_off` (ids, an unregistered one kept)
+  and `plugin_settings` (key, then field, to value), both left out while
+  empty. `ext_settings::State` (a gpui global, per App) holds them and the
+  held rows; `run` installs it from `saved_in(config_root())` before the
+  first window; `Prefs` carries it into every `write_session_with`.
+- Off or unregistered, a Rust extension has no File > New card (`new_cards`
+  filters; the built-in Mail card goes too, so the public build shows
+  three), `add_tab` refuses its kind (so does the control verb `new`),
+  `attach_step`'s `name_of` gives `None`, `ext::new_mail` returns `None`.
+  Its session rows are split off before `restore_session_noting`
+  (`split_held`, by `ext_kind` first, then `look` as Mail), so Document
+  Recovery's indices and the active index name the tabs made (a held
+  active row gives the kept row before it). They live in the App global,
+  not a window (a window closing would lose them), and every window's write
+  appends them once after the other windows' tabs. Turning the extension on
+  restores them into the window that toggled it (`restore_tab_content`,
+  then attach). A held row of an id this build does not register stays in
+  the session for good.
+- Turning a Rust extension off with no tab of it open in any window applies
+  at once. Otherwise the catalogued question `EXT_OFF` ("Turn off <label>?
+  Its N open tabs will close.", unreachable in the typing cases) comes
+  first. OK asks every tab of it, this window's then each other's
+  (`ext_tabs_may_close`, through `ext_ask`). Only if all agree are they
+  closed (`close_ext_tabs`: `close_tab_asking` without asking again) and
+  the extension switched off. A refusal changes nothing and brings that tab
+  forward as #2260 does, activating its window. Turning one on is at once.
+  Live, not after a restart.
+- A format plugin's switch saves and takes effect when the suite next
+  starts (the formats are a process `OnceLock` shared by every window and
+  open plan). "Takes effect when the suite next starts." shows under it
+  while the switch differs from how it loaded (`restart_needed`). There is
+  no Restart now button. `project_formats::global` reads `saved_in` itself
+  (before the App), loads through `load_plugins_with` (an off library is
+  loaded and its schema read, nothing registered; `app-info` says
+  `enabled`), and applies each loaded-on library's values (`apply_saved`)
+  before any tab reads a plan. A refusal or an unreadable schema is in
+  `Formats::settings_errors`, said on stderr and in the crash log as
+  `plugin settings:`.
+- The suite draws a plugin's schema (`plugin_fields`): a group's title, then
+  a check row, a choice that cycles on a click, a number with − and +
+  within its range (`:down`, `:up`), a text row whose click opens the
+  catalogued `PLUGIN_SETTING` dialog (one field, `value`; unreachable in the
+  typing cases). Rows are probes `bs-plugset:<key>:<field>`. A change saves
+  and calls `yppx_settings_apply` with every value at once (`plugin_values`:
+  saved where valid, else the default). A refusal goes on the status line as
+  `<label>: settings not applied: <why>`, and the value stays saved.
+- Harness: `ext-settings` reads the sections (`id`, `label`, `kind` mail,
+  ext or plugin, `enabled`, `restart_needed`, `has_section`, `view_made`,
+  `icon`, a plugin's `fields` with `value` and `shown`), `off`, `held`, and
+  the fixture's own view (`renders`, `sample`, `themes`); `toggle` and
+  `field` run the click handlers. The fixture kind's section is
+  `ext_fixture::FixtureSettings` ("Fixture Options"). Cases:
+  - `ext-settings.uit`: the order, the theme redraw, the card going and
+    coming, the question, a refusal in another window, OK closing every
+    window's tabs;
+  - `ext-settings-plugin.uit`: the fields reaching the plugin (the Fixture
+    group's launcher status), a refusal, the plugin's switch;
+  - `start-screen.uit`: no section, no Mail card.
+
+  Restarts are the ignored `uiharness/tests/ext_settings_restart.rs`. Unit
+  tests are `ext_settings::tests`; `tests/ext_doc_view_api.rs` holds the API.
+- Not done: a Restart now button for a plugin's switch; yppxy drawing or
+  applying plugin settings (it loads every plugin as before and never calls
+  apply); macOS menu-bar entries for the sections.
 
 ## Activation handed over by another process (#2325)
 

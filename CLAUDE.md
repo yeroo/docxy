@@ -140,7 +140,8 @@ issue number to find its notes.
   plain-text links in an imported mail (#2249), further tab kinds
   besides Mail: their cards, accent, session rows (#2253), a tab refusing
   its close (#2260), an activation token handed over by another process
-  through gpui_linux (#2325).
+  through gpui_linux (#2325), extension settings sections, the Enabled
+  switch, held session rows and a plugin's settings drawn (#2328).
 - `docs/claude/ribbon.md`: before changing the ribbon: contributed group launchers
   (#1669), ribbon fit per ribbon (#1020, #1608, #1685, #1763), swatch galleries, their
   sections, More button and KeyTips (#1761, #1762, #1823). A new ribbon command also needs
@@ -162,7 +163,8 @@ issue number to find its notes.
 - `docs/claude/ui-plugins.md`: before changing the UI plugin ABI, the plan's formatting
   model (`projcore::formatting`, `formatting.xml`) or the plugin dialogs and their layout:
   UI plugins (#1532, #1553, #1572, #1609), dialog values that follow (#1670), overlay text
-  style (#1668), the rich-text control (#1557), grid `cell` columns (#1558).
+  style (#1668), the rich-text control (#1557), grid `cell` columns (#1558),
+  the settings symbols and schema (#2328).
 - `docs/claude/project-formats.md`: before changing Project file reading or writing:
   format plugins (#1702, #1801), MPX import (#309, #1805), `.mpp` custom fields (#292),
   characters XML 1.0 forbids dropped from the save and the closed-editor paste (#1120),

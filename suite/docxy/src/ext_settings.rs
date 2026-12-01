@@ -687,7 +687,15 @@ impl Docxy {
             && let Some(settings) = formats.settings.iter().find(|s| s.key() == key)
             && let Err(e) = settings.apply(&plugin_values(&saved, key, settings.schema()))
         {
-            self.set_status(format!("Settings not applied: {e}"));
+            // The plugin's message, named by its section's label.
+            let why = e
+                .strip_prefix(&format!("{}: ", settings.name()))
+                .unwrap_or(&e);
+            let label = rows(cx)
+                .into_iter()
+                .find(|r| r.id == plugin_id(key))
+                .map_or_else(|| key.to_string(), |r| r.label);
+            self.set_status(format!("{label}: settings not applied: {why}"));
         }
         self.persist(cx);
         cx.refresh_windows();

@@ -297,6 +297,11 @@ docxy_suite::run(ext::Extensions {
 });
 ```
 
+The suite serves an extension's namespace whether or not the user switched
+the extension off in Settings (#2328). A handler that should answer nothing
+while it is off asks `ext::enabled("mail", cx)` (an `ExtKind`'s id for a
+further kind).
+
 - **Names.** A namespace is lowercase letters and digits, starting with a
   letter; a verb lowercase letters, digits, `.` and `-`. The wire verb is
   `<namespace>.<verb>` (`mail.messages.list`), the tool
