@@ -179,13 +179,12 @@ test issue 2328 turning Mail off asks every window's Mail tab first and closes t
   call backstage {"action":"open"}
   call backstage-page {"page":"new"}
   call new-card {"card":"new-mail-card"}
-  shot window
   call tab-list {}
   assert reply.count is 2
+  # No shot from here: window 2 lies over this one, so the switch is
+  # pressed through its click handler. Each verb draws a frame.
   call backstage {"action":"open"}
-  call pointer-wheel {"region":"backstage-content","dy":-6000}
-  shot window
-  call pointer-click {"region":"bs-ext-enabled:mail"}
+  call ext-settings {"action":"toggle","id":"mail"}
   call dialog-read {}
   assert reply.text is "Turn off Mail? Its 2 open tabs will close."
   call dialog-click {"button":"OK"}
@@ -201,9 +200,7 @@ test issue 2328 turning Mail off asks every window's Mail tab first and closes t
   call ext-hold {"on":false}
   call window-select {"window":1}
   call backstage {"action":"open"}
-  call pointer-wheel {"region":"backstage-content","dy":-6000}
-  shot window
-  call pointer-click {"region":"bs-ext-enabled:mail"}
+  call ext-settings {"action":"toggle","id":"mail"}
   call dialog-click {"button":"OK"}
   call tab-list {}
   assert reply.count is 1
