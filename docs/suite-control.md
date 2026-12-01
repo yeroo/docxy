@@ -224,12 +224,18 @@ is being filled in: the UI's save and close would commit what they are
 typing. A Word write also waits while a new comment is being written (`a
 comment is being written: post or cancel it first`).
 
-On the tab in front, a `close` without `discard`, and a verb that moves rows,
+A verb that switches, opens, creates, closes or saves a tab (`tab.activate`,
+`open`, `new`, `close`, `save`, `save-as`, `doc.save`, `wb.save`) waits while
+the person has anything open on the window: the sheet's comment bar, the
+sheet-rename bar, a File › Info property, a range field, a rule or row-height
+bar, or the Project prompt of the tab in front. It answers that bar's message,
+whichever tab it names. The one exception is a `close` of the tab in front
+with `discard`: its bars go with it, as Don't Save. A verb that moves rows,
 columns or sheets (`row.*`, `col.*`, `sheet.add`, `sheet.remove`,
-`sheet.rename`), wait while the person has the sheet's comment bar, the
-sheet-rename bar, a File › Info property, a range field or a rule or
-row-height bar open: the close would commit or drop it, and the cells and
-sheets it names would move. Nothing is committed for the person.
+`sheet.rename`) on the tab in front waits for the same bars, since it would
+move the cells and sheets they name. Nothing is committed for the person.
+`tab.activate` on the tab already in front changes nothing, and a save leaves
+the File page as it was.
 
 `doc.replace-range`, `doc.insert`, `doc.append`, `doc.format`,
 `doc.set-style` and `doc.replace-all` keep the person's caret and selection

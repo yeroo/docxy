@@ -15,11 +15,20 @@ notes here as `##` sections. The user-facing page is `docs/suite-control.md`.
   Word (`control_doc::doc_verb`), Sheet (`control_sheet::sheet_verb`), then
   Project (`dispatch_project`). Bare `find` is Project's alone (yppxy's
   bridge forwards it); Sheet's is `sheet.find`.
-- A verb that moves rows, columns or sheets (`control_sheet::moves_cells`)
-  on the tab in front, and a `close` without `discard` of it, refuse while
-  a window buffer is open (`Docxy::open_dialog_buffer`, beside
-  `commit_dialog_buffers_for_exit` in `close.rs`: a buffer that function
-  learns to commit or drop belongs in both). A Sheet `Effect` names its tab (`edited_tab`), so `sheets_moved` drops the
+- The window rule: a suite verb that switches, opens, creates, closes or
+  saves a tab refuses while the person has anything open on the window
+  (`window_busy_of`: `Docxy::open_dialog_buffer`, kept after
+  `commit_dialog_buffers_for_exit` in `close.rs` so a buffer that function
+  learns to commit or drop goes in both, or the front tab's Project
+  prompt), whatever tab it names; only a `close` of the tab in front with
+  `discard` goes ahead. `select_tab`, `close_tab_asking`,
+  `ext_close_refused` and the saves (`backstage = false`) all disturb the
+  window, which is why. Control saves put the File page state back.
+  `tab.activate` on the front tab is a no-op. A verb that moves rows,
+  columns or sheets (`control_sheet::moves_cells`) on the tab in front
+  waits for the same buffers. `proj.save` (`dispatch_project`) touches
+  neither the bars nor File, but commits the front Project cell, as it did
+  before this PR (`agent_save_commits_pending_cell_before_destination_validation`). A Sheet `Effect` names its tab (`edited_tab`), so `sheets_moved` drops the
   grid state only when that tab is the active one (`drops_grid_state`).
 - The verb tables are `control_tools::SUITE_VERBS`,
   `control_doc::DOC_VERBS` and `control_sheet::SHEET_VERBS` (verb, read-only);

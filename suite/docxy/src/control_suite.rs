@@ -90,6 +90,39 @@ fn any_tab(tabs: &[DocTab], active: usize, arg: Option<&Json>) -> Result<usize, 
     }
 }
 
+/// What a verb that switches, opens, creates, closes or saves a tab says
+/// while the Project prompt is open on the tab in front.
+pub(crate) const PROJECT_PROMPT_OPEN: &str = "a Project prompt is open: finish or cancel it first";
+
+/// Why the window waits for the person (#2327): anything they have open on
+/// it, which switching, opening, creating, closing or saving a tab would
+/// commit, drop or hide — a window buffer (`buffer`, from
+/// [`Docxy::open_dialog_buffer`]), or the Project prompt of the tab in
+/// front (`active`), which a tab switch cancels.
+pub(crate) fn window_busy_of(
+    buffer: Option<&'static str>,
+    active: Option<&DocTab>,
+) -> Result<(), String> {
+    if let Some(why) = buffer {
+        return Err(why.into());
+    }
+    if let Some(Surface::Project(v)) = active.map(|t| &t.surface)
+        && v.prompt.is_some()
+    {
+        return Err(PROJECT_PROMPT_OPEN.into());
+    }
+    Ok(())
+}
+
+/// The suite verbs that switch, open, create, close or save a tab: they
+/// wait while the window is busy ([`window_busy_of`]).
+fn verb_waits_for_window(verb: &str) -> bool {
+    matches!(
+        verb,
+        "tab.activate" | "open" | "new" | "close" | "save" | "save-as"
+    )
+}
+
 /// What a `close` without `discard` says on a PDF whose form field is
 /// being typed in.
 pub(crate) const PDF_FIELD_OPEN: &str = "a PDF form field is being filled in: finish it first";
@@ -101,8 +134,8 @@ pub(crate) const PROJECT_CELL_OPEN: &str =
 
 /// Why a save or a `close` without `discard` waits for the person: the
 /// UI's save and close commit what they are typing (a workbook's cell
-/// entry, a Project cell, the header or footer), which an agent must not
-/// do for them. The write verbs refuse in the same words.
+/// entry, a Project cell, the header or footer, a PDF form field), which an
+/// agent must not do for them. The write verbs refuse in the same words.
 pub(crate) fn typing_check(tab: &DocTab) -> Result<(), String> {
     match &tab.surface {
         Surface::Sheet(_) => crate::control_sheet::refuse_open_entry(tab),
@@ -223,6 +256,17 @@ impl Docxy {
             {
                 return Some(Err(e));
             }
+            // A close of the tab in front with `discard` throws its bars
+            // away with it, as Don't Save does; anything else waits.
+            let discards_front = verb == "close"
+                && args.get("discard").and_then(Json::as_bool) == Some(true)
+                && any_tab(&self.tabs, self.active, args.get("tab")) == Ok(self.active);
+            if verb_waits_for_window(verb)
+                && !discards_front
+                && let Err(e) = self.window_busy()
+            {
+                return Some(Err(e));
+            }
             return Some(self.suite_verb(verb, args, window, cx).map(Reply::Now));
         }
         if let Some(answer) = self.mounted_verb(verb, args, window, cx) {
@@ -236,6 +280,7 @@ impl Docxy {
             };
             return Some(
                 self.refuse_under_dialog()
+                    .and_then(|()| self.window_busy())
                     .and_then(|()| self.kind_save(want, args, window, cx))
                     .map(Reply::Now),
             );
@@ -268,6 +313,11 @@ impl Docxy {
         }
         self.dispatch_project(verb, args, window, cx)
             .map(|r| r.map(Reply::Now))
+    }
+
+    /// [`window_busy_of`] for this window.
+    fn window_busy(&self) -> Result<(), String> {
+        window_busy_of(self.open_dialog_buffer(), self.tabs.get(self.active))
     }
 
     /// Why tab `i` waits for the person at the window's level: the buffers
@@ -317,8 +367,12 @@ impl Docxy {
             "tab.activate" => {
                 let arg = args.get("tab").ok_or("tab.activate needs a 'tab'")?;
                 let i = match_tab_of(&self.tabs, arg, None)?;
-                self.select_tab(i, window, cx);
-                cx.notify();
+                // The tab in front stays as it is: a switch would drop what
+                // the grid keeps for it.
+                if i != self.active {
+                    self.select_tab(i, window, cx);
+                    cx.notify();
+                }
                 Ok(tab_row(&self.tabs, self.active, self.active))
             }
             "open" => self.control_open(args, window, cx),
@@ -353,9 +407,6 @@ impl Docxy {
                 let i = any_tab(&self.tabs, self.active, args.get("tab"))?;
                 let discard = args.get("discard").and_then(Json::as_bool).unwrap_or(false);
                 close_check(&self.tabs[i], discard)?;
-                if !discard {
-                    self.window_typing_check(i)?;
-                }
                 let row = tab_row(&self.tabs, i, self.active);
                 let before = self.tabs.len();
                 // A tab that turns dirty as its close commits a pending entry
@@ -452,6 +503,15 @@ impl Docxy {
             return Err(format!("a dialog is open: {}", d.title));
         }
         let previous = self.active;
+        // The save functions close File, as a save from it does; an agent's
+        // save leaves the person's File page as it was.
+        let backstage = (
+            self.backstage,
+            self.bs_new,
+            self.bs_export,
+            self.bs_info,
+            self.bs_info_status.clone(),
+        );
         self.active = i;
         let saved = match self.tabs[i].kind {
             Kind::Xlsx => {
@@ -473,6 +533,13 @@ impl Docxy {
         if previous < self.tabs.len() {
             self.active = previous;
         }
+        (
+            self.backstage,
+            self.bs_new,
+            self.bs_export,
+            self.bs_info,
+            self.bs_info_status,
+        ) = backstage;
         self.refocus(window, cx);
         cx.notify();
         saved

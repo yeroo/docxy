@@ -143,3 +143,44 @@ test issue 2327 a save or close waits for the person's open cell entry
   call close {}
   call tabs.list {}
   assert reply.tabs.0.kind is word
+
+test issue 2327 the tab verbs wait while the person has a bar open on the window
+  open copy:../fixtures/basic.xlsx
+  click E1
+  call real-key {"key":"escape"}
+  call pointer-click {"input":"sheet-tab-rename"}
+  call real-key {"key":"backspace","times":6}
+  call real-type {"text":"Bud"}
+  call-error close {"tab":0} => a sheet is being renamed: finish or cancel it first
+  call-error close {"tab":0,"discard":true} => a sheet is being renamed: finish or cancel it first
+  call-error tab.activate {"tab":1} => a sheet is being renamed: finish or cancel it first
+  call-error new {"kind":"word"} => a sheet is being renamed: finish or cancel it first
+  call-error save {"tab":0} => a sheet is being renamed: finish or cancel it first
+  call-error doc.save {"tab":0} => a sheet is being renamed: finish or cancel it first
+  call field-read {"input":"sheet-tab-rename"}
+  assert reply.value is Bud
+  assert sheet is Sheet1
+  call real-key {"key":"escape"}
+  call tab.activate {"tab":1}
+  assert reply.index is 1
+  assert reply.active is true
+  call close {}
+  call tabs.list {}
+  assert reply.tabs.0.kind is word
+
+test issue 2327 a save waits for a File Info property being typed and applies nothing
+  open copy:../fixtures/basic.docx
+  call backstage {"action":"open"}
+  call backstage-page {"page":"info"}
+  call pointer-click {"input":"info-title"}
+  call real-type {"text":"Agent"}
+  call-error save {"tab":0} => a document property is being edited in File › Info: finish it first
+  call-error save {} => a document property is being edited in File › Info: finish it first
+  call field-read {"input":"info-title"}
+  assert reply.focused is true
+  call doc.path {}
+  assert reply.modified is false
+  call backstage {"action":"close"}
+  call close {"discard":true}
+  call tabs.list {}
+  assert reply.tabs.0.kind is word

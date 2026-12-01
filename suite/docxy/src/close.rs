@@ -876,32 +876,6 @@ impl Docxy {
     /// cancelled, and the user buffers above are committed rather than dropped
     /// for the same reason. A cancelled close therefore keeps the committed
     /// text (its bar gone), never a half-typed rule.
-    /// What [`Self::commit_dialog_buffers_for_exit`] would commit or drop
-    /// on the active tab, if anything is open: the words an agent's close of
-    /// that tab, or a verb that moves the cells and sheets they name, is
-    /// refused with (#2327). Kept beside it so the two cannot drift: a
-    /// buffer it learns to fold belongs here too.
-    pub(crate) fn open_dialog_buffer(&self) -> Option<&'static str> {
-        if self.sheet_comment_edit.is_some() {
-            return Some(crate::control_doc::COMMENT_OPEN);
-        }
-        if self.info_edit.is_some() {
-            return Some("a document property is being edited in File › Info: finish it first");
-        }
-        if self.sheet_rename.is_some() {
-            return Some("a sheet is being renamed: finish or cancel it first");
-        }
-        if self.range_edit.is_some()
-            || self.sheet_cf_edit.is_some()
-            || self.bar_field.is_some()
-            || self.bar_range.is_some()
-            || self.sheet_rowh_edit.is_some()
-        {
-            return Some("a bar is open on the sheet: apply or cancel it first");
-        }
-        None
-    }
-
     pub(crate) fn commit_dialog_buffers_for_exit(&mut self, cx: &mut Context<Self>) {
         // The bar's exit commit is the same leave a cell click does.
         self.sheet_comment_bar_leave();
@@ -937,6 +911,32 @@ impl Docxy {
         // bar's own buffer.
         self.bar_close();
         self.sheet_rowh_edit = None;
+    }
+
+    /// What [`Self::commit_dialog_buffers_for_exit`] would commit or drop
+    /// on the active tab, if anything is open: the words an agent's close of
+    /// that tab, or a verb that moves the cells and sheets they name, is
+    /// refused with (#2327). Kept beside it so the two cannot drift: a
+    /// buffer it learns to fold belongs here too.
+    pub(crate) fn open_dialog_buffer(&self) -> Option<&'static str> {
+        if self.sheet_comment_edit.is_some() {
+            return Some(crate::control_doc::COMMENT_OPEN);
+        }
+        if self.info_edit.is_some() {
+            return Some("a document property is being edited in File › Info: finish it first");
+        }
+        if self.sheet_rename.is_some() {
+            return Some("a sheet is being renamed: finish or cancel it first");
+        }
+        if self.range_edit.is_some()
+            || self.sheet_cf_edit.is_some()
+            || self.bar_field.is_some()
+            || self.bar_range.is_some()
+            || self.sheet_rowh_edit.is_some()
+        {
+            return Some("a bar is open on the sheet: apply or cancel it first");
+        }
+        None
     }
 
     /// Close tab `i`. A dirty tab with no `answer` (the harness's

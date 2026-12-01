@@ -114,7 +114,7 @@ The suite (harness or not) appends every panic, on any thread, to
 `<config root>/docxy/crash.log`: the sandbox for a harness instance, otherwise
 `%APPDATA%\docxy\crash.log`. The same file gets the start-up failures `main`
 otherwise only prints: the harness control server failing to start and
-"Project control unavailable". The release build has no console, so this file
+"control by agents is unavailable". The release build has no console, so this file
 is often the only place a panic shows up. An entry has a UTC timestamp, pid,
 version, thread, message, `file:line:col` and a backtrace. Past 256 KiB the log
 moves to `crash.log.1`. A stack overflow, a native or GPU access violation, an

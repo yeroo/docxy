@@ -188,3 +188,41 @@ fn saves_and_closes_wait_for_what_the_person_is_typing() {
     });
     assert_eq!(typing_check(&doc), Err(crate::control_doc::HF_OPEN.into()));
 }
+
+/// The window waits for what the person has open on it: a window buffer,
+/// or the Project prompt of the tab in front.
+#[test]
+fn the_window_is_busy_while_a_buffer_or_the_project_prompt_is_open() {
+    let doc = word("Notes.docx");
+    assert_eq!(window_busy_of(None, Some(&doc)), Ok(()));
+    assert_eq!(window_busy_of(None, None), Ok(()));
+    assert_eq!(
+        window_busy_of(Some("a sheet is being renamed"), Some(&doc)),
+        Err("a sheet is being renamed".into())
+    );
+    let mut plan = crate::project_tab_from_path(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../uiharness/fixtures/gantt-indent.xml"),
+    );
+    assert_eq!(window_busy_of(None, Some(&plan)), Ok(()));
+    if let Surface::Project(v) = &mut plan.surface {
+        v.open_prompt(crate::project::PromptKind::Find);
+        assert!(v.prompt.is_some());
+    }
+    assert_eq!(
+        window_busy_of(None, Some(&plan)),
+        Err(PROJECT_PROMPT_OPEN.into())
+    );
+}
+
+/// Every verb that switches, opens, creates, closes or saves a tab waits
+/// for the window (`open` among them, which the harness keeps for itself,
+/// so only this reaches it); the reads and the window's activation do not.
+#[test]
+fn the_tab_verbs_are_the_ones_that_wait_for_the_window() {
+    for verb in ["tab.activate", "open", "new", "close", "save", "save-as"] {
+        assert!(verb_waits_for_window(verb), "{verb}");
+    }
+    for verb in ["tabs.list", "app-info", "window.activate", "doc.read"] {
+        assert!(!verb_waits_for_window(verb), "{verb}");
+    }
+}
