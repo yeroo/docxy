@@ -6,9 +6,9 @@
 //! and needs no lock to compare. That interner is the only process-wide
 //! state: which kinds are registered, with their cards, icons, accents and
 //! factories, lives in the gpui [`ext::Installed`] global, per App, so
-//! parallel gpui tests never see each other's kinds. A tab of an id this
-//! build does not register (a session written by another build) is an
-//! `ExtId` too, with nothing registered for it.
+//! parallel gpui tests never see each other's kinds. A session row of an id
+//! this build does not register (written by another build) is held, not
+//! restored (#2328, `ext_settings::split_held`), and written back.
 
 use gpui::App;
 
@@ -39,6 +39,8 @@ pub(crate) struct Registered {
     pub(crate) icon: Option<&'static str>,
     pub(crate) accent: Option<(u32, u32)>,
     pub(crate) factory: Factory,
+    /// Its section in the suite's settings (#2328), its icon registered.
+    pub(crate) settings: Option<crate::ext_settings::Section>,
 }
 
 /// The ids the suite's own kinds use, in the session (`look` is Mail's) or
@@ -86,6 +88,7 @@ pub(crate) fn validate(kinds: Vec<ext::ExtKind>) -> (Vec<Registered>, Vec<String
             icon: k.icon.as_ref().map(crate::ext_ribbon::register_icon),
             accent: k.accent,
             factory: k.factory,
+            settings: k.settings.map(crate::ext_settings::Section::from_ext),
         });
     }
     (kept, errors)
@@ -109,11 +112,6 @@ pub(crate) fn accent_of(kind_id: &str, cx: &App) -> Option<(u32, u32)> {
         .iter()
         .find(|r| r.id.as_str() == kind_id)
         .and_then(|r| r.accent)
-}
-
-/// The status line of a restored tab of a kind this build does not register.
-pub(crate) fn unavailable_status(id: ExtId) -> String {
-    format!("{}: not available in this build", id.as_str())
 }
 
 #[cfg(test)]

@@ -788,6 +788,41 @@ impl Docxy {
         (0..self.tabs.len()).any(|i| !self.ext_ask(i, window, cx))
     }
 
+    /// Asks each tab whose kind `matches` whether it may close, in tab
+    /// order, before an extension is switched off (#2328); at the first
+    /// refusal that tab comes to the front ([`Self::ext_close_refused`]) and
+    /// the rest are not asked. Whether every one agreed.
+    pub(crate) fn ext_tabs_may_close(
+        &mut self,
+        matches: &dyn Fn(Kind) -> bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        (0..self.tabs.len())
+            .filter(|&i| matches(self.tabs[i].kind))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .all(|i| self.ext_ask(i, window, cx))
+    }
+
+    /// Closes every tab whose kind `matches` (#2328), last first, as the
+    /// single-tab close does, without asking them again: the extension is
+    /// being switched off and each one agreed
+    /// ([`Self::ext_tabs_may_close`]).
+    pub(crate) fn close_ext_tabs(
+        &mut self,
+        matches: &dyn Fn(Kind) -> bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for i in (0..self.tabs.len()).rev() {
+            if matches(self.tabs[i].kind) {
+                self.close_tab_asking(i, None, false, window, cx);
+            }
+        }
+        cx.notify();
+    }
+
     /// A window close or Quit that would not ask (`asked` false) and a PDF
     /// tab with filled-in values not saved (#2255), which hot exit cannot
     /// keep: `true` (the window stays) when there is one, and its own close
@@ -1435,7 +1470,7 @@ impl Docxy {
             &root,
             &self.tabs,
             self.active,
-            self.prefs(),
+            self.prefs(cx),
             mode,
             &windows::others_persisted(cx, self.win_id),
             windows::seq_of(cx, self.win_id),

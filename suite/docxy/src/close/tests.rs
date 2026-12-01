@@ -1467,6 +1467,8 @@ fn prefs() -> Prefs {
         autocorrect: String::new(),
         user_name: String::new(),
         user_initials: String::new(),
+        ext: Default::default(),
+        held: Vec::new(),
     }
 }
 

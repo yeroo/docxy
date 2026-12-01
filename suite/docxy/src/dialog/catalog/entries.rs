@@ -899,6 +899,33 @@ dialogs! {
         accept_closes: true,
         unreachable: None,
     }
+    // Settings' turn-off question for an extension with tabs open (#2328):
+    // only a build that registers an extension draws its switch, and the
+    // typing cases have none; `ext-settings.uit` drives it with the test
+    // extension.
+    EXT_OFF = "ext-off" {
+        surface: Surface::Doc,
+        file: "doc-app",
+        fixture: DOCX,
+        open: &[],
+        fields: &[],
+        reopen: &[],
+        accept_closes: true,
+        unreachable: Some("only a build with an extension draws its Enabled switch; the typing cases register none"),
+    }
+    // A format plugin's text setting (#2328), from its row in Settings: the
+    // typing cases load no plugin; `ext-settings-plugin.uit` types in the
+    // fixture plugin's.
+    PLUGIN_SETTING = "plugin-setting" {
+        surface: Surface::Doc,
+        file: "doc-app",
+        fixture: DOCX,
+        open: &[],
+        fields: &[Field::text("value")],
+        reopen: &[],
+        accept_closes: true,
+        unreachable: Some("opened from a format plugin's settings; the typing cases load no plugin"),
+    }
     DOCUMENT_RECOVERY = "document-recovery" {
         surface: Surface::Doc,
         file: "doc-app",
