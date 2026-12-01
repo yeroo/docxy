@@ -48099,27 +48099,6 @@ impl Docxy {
                             this.set_keep_drafts(!this.keep_drafts, cx);
                         })),
                 )
-                // "Allow control by agents (MCP)" (#2327): the control
-                // server `suite --mcp` talks to, on by default.
-                .child(
-                    div()
-                        .id("bs-agent-control")
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .py_1()
-                        .cursor_pointer()
-                        .rounded_sm()
-                        .hover(|d| d.bg(sidebar))
-                        .child(check(self.agent_control))
-                        .child(div().text_color(fg).child("Allow control by agents (MCP)"))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.set_agent_control(!this.agent_control, window, cx);
-                        })),
-                )
-                .child(div().text_size(px(11.)).text_color(dim).child(
-                    "Lets an AI agent on this computer read and edit the open tabs through suite --mcp. Off stops the control server.",
-                ))
                 // Word's File › Options › General › User name and Initials
                 // (#620), stamped on new comments. Its dialog sits on a tab's
                 // stack, or the app's when none is open (#1027).
@@ -48201,6 +48180,29 @@ impl Docxy {
                 .when_some(self.trusted_error.clone(), |d, e| {
                     d.child(div().text_size(px(12.)).text_color(fg).child(e))
                 })
+                // "Allow control by agents (MCP)" (#2327): the control
+                // server `suite --mcp` talks to, on by default. Last, so the
+                // rows above keep their places.
+                .child(
+                    div()
+                        .id("bs-agent-control")
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .mt_2()
+                        .py_1()
+                        .cursor_pointer()
+                        .rounded_sm()
+                        .hover(|d| d.bg(sidebar))
+                        .child(check(self.agent_control))
+                        .child(div().text_color(fg).child("Allow control by agents (MCP)"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.set_agent_control(!this.agent_control, window, cx);
+                        })),
+                )
+                .child(div().text_size(px(11.)).text_color(dim).child(
+                    "Lets an AI agent on this computer read and edit the open tabs through suite --mcp. Off stops the control server.",
+                ))
                 .into_any_element()
         };
 
