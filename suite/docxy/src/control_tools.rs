@@ -134,7 +134,7 @@ fn suite_specs() -> Vec<Spec> {
     vec![
         spec(
             "tabs.list",
-            "List the open tabs of the suite's selected window: index, kind (word, sheet, project, mail, help, pdf, an extension's kind, or placeholder), title, path, dirty and active.",
+            "List the open tabs of the suite's selected window: index, kind (word, sheet, project, mail, help, pdf or an extension's kind), title, path, dirty, active, and placeholder when the tab's body is not drawn.",
             vec![],
             &[],
         ),
@@ -177,7 +177,7 @@ fn suite_specs() -> Vec<Spec> {
             vec![opt_tab()],
             &[],
         ),
-        spec(
+        destructive(spec(
             "save-as",
             "Save a tab under a new name, as Save As does; the type follows the extension. A file that exists, other than the tab's own, is refused unless replace is true.",
             vec![
@@ -195,7 +195,7 @@ fn suite_specs() -> Vec<Spec> {
                 ),
             ],
             &["path"],
-        ),
+        )),
         destructive(spec(
             "close",
             "Close a tab. A tab with unsaved changes is refused unless discard is true, which closes it as Don't Save does (its changes are lost, kept only as a draft when the suite keeps drafts).",
@@ -428,7 +428,7 @@ fn word_specs() -> Vec<Spec> {
             vec![],
             &[],
         ),
-        spec(
+        destructive(spec(
             "doc.save",
             "Save the document to its file, or with path under a new name (save-as's rules: an existing file is refused unless replace is true).",
             vec![
@@ -445,7 +445,7 @@ fn word_specs() -> Vec<Spec> {
                 ),
             ],
             &[],
-        ),
+        )),
     ]
 }
 
@@ -507,8 +507,8 @@ fn sheet_specs() -> Vec<Spec> {
             &["ref"],
         ),
         spec(
-            "find",
-            "Find text in values and formulas, every sheet or one: at most 200 matches.",
+            "sheet.find",
+            "Find text in a workbook's values and formulas, every sheet or one: at most 200 matches (xlsxy's find; bare find is Project's).",
             vec![
                 sheet(),
                 ("query", prop("string", "The text to find, any case.")),
@@ -626,7 +626,7 @@ fn sheet_specs() -> Vec<Spec> {
             at_count("The zero-based first column to delete."),
             &["at"],
         )),
-        spec(
+        destructive(spec(
             "wb.save",
             "Save the workbook to its file, or with path under a new name (save-as's rules: an existing file is refused unless replace is true).",
             vec![
@@ -643,7 +643,7 @@ fn sheet_specs() -> Vec<Spec> {
                 ),
             ],
             &[],
-        ),
+        )),
     ]
 }
 

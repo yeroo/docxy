@@ -13,8 +13,13 @@ notes here as `##` sections. The user-facing page is `docs/suite-control.md`.
   the normal server (`control::attach`) and the harness's fallthrough
   (`harness.rs`, after its own verbs): suite verbs, a mounted namespace,
   Word (`control_doc::doc_verb`), Sheet (`control_sheet::sheet_verb`), then
-  Project (`dispatch_project`). `find` is Sheet's and Project's: the tab it
-  is aimed at decides (`aimed_at_project`).
+  Project (`dispatch_project`). Bare `find` is Project's alone (yppxy's
+  bridge forwards it); Sheet's is `sheet.find`.
+- Before a verb that moves rows, columns or sheets (`control_sheet::
+  moves_cells`) on the tab in front, the dispatch commits the comment bar
+  and the rename bar, as `sheet_structural` does: both name a position. A
+  Sheet `Effect` names its tab (`edited_tab`), so `sheets_moved` drops the
+  grid state only when that tab is the active one (`drops_grid_state`).
 - The verb tables are `control_tools::SUITE_VERBS`,
   `control_doc::DOC_VERBS` and `control_sheet::SHEET_VERBS` (verb, read-only);
   `control_tools::built_in_tools` builds one MCP tool per verb from them and

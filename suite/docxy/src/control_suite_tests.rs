@@ -131,18 +131,6 @@ fn kinds_are_named_as_tabs_list_names_them() {
 }
 
 #[test]
-fn agent_control_decides_the_normal_server_and_never_the_harnesss() {
-    use crate::control::control_wanted;
-    assert!(control_wanted(false, true));
-    assert!(!control_wanted(false, false));
-    assert!(
-        control_wanted(true, false),
-        "the harness ignores the setting"
-    );
-    assert!(control_wanted(true, true));
-}
-
-#[test]
 fn agent_control_is_on_until_a_saved_session_turns_it_off() {
     use crate::control::saved_agent_control;
     let dir = Scratch::new("agent-setting");

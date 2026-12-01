@@ -65,6 +65,9 @@ fn every_served_verb_has_its_tool_with_the_right_hints() {
     }
     for verb in [
         "close",
+        "save-as",
+        "doc.save",
+        "wb.save",
         "range.clear",
         "sheet.remove",
         "row.delete",
@@ -81,6 +84,9 @@ fn every_served_verb_has_its_tool_with_the_right_hints() {
     assert_eq!(by_verb("doc.read").name, "word_doc_read");
     assert_eq!(by_verb("cell.set").name, "sheet_cell_set");
     assert_eq!(by_verb("tabs.list").name, "suite_tabs_list");
+    // Bare `find` is Project's; Sheet's is `sheet.find`.
+    assert_eq!(by_verb("find").name, "project_find");
+    assert_eq!(by_verb("sheet.find").name, "sheet_sheet_find");
     // Project's keep yppxy's names under `project_`.
     assert_eq!(by_verb("task.list").name, "project_tasks");
     assert_eq!(hint(&by_verb("task.list").def, "readOnlyHint"), Some(true));

@@ -212,9 +212,6 @@ impl Docxy {
                     .map(Reply::Now),
             );
         }
-        // `find` is Sheet's and Project's both: the tab it is aimed at says
-        // which.
-        let projects_find = verb == "find" && self.aimed_at_project(args);
         let policy = DocPolicy {
             view_only: !self.markup.is_editable(),
         };
@@ -223,11 +220,18 @@ impl Docxy {
         if writes && let Err(e) = self.refuse_under_dialog() {
             return Some(Err(e));
         }
-        let outcome = doc_verb(&mut self.tabs, self.active, verb, args, policy).or_else(|| {
-            (!projects_find)
-                .then(|| sheet_verb(&mut self.tabs, self.active, verb, args))
-                .flatten()
-        });
+        // The comment bar and the rename bar name a cell and a sheet by
+        // position: before rows, columns or sheets move under them on the
+        // tab in front, they commit, as the ribbon's Insert and Delete and
+        // the sheet tabs' commands commit them (#1292).
+        if crate::control_sheet::moves_cells(verb)
+            && resolve_tab(&self.tabs, self.active, args.get("tab"), Want::Sheet) == Ok(self.active)
+        {
+            self.sheet_comment_bar_leave();
+            self.sheet_rename_commit(false, cx);
+        }
+        let outcome = doc_verb(&mut self.tabs, self.active, verb, args, policy)
+            .or_else(|| sheet_verb(&mut self.tabs, self.active, verb, args));
         if let Some(outcome) = outcome {
             return Some(outcome.map(|(json, effect)| {
                 self.apply_effect(&effect, window, cx);
@@ -238,24 +242,12 @@ impl Docxy {
             .map(|r| r.map(Reply::Now))
     }
 
-    /// Whether a verb with `args` is aimed at a Project tab: its `tab`
-    /// names one, or it has none and the active tab is one.
-    fn aimed_at_project(&self, args: &Json) -> bool {
-        let index = match args.get("tab") {
-            Some(arg) => match_tab_of(&self.tabs, arg, None).ok(),
-            None => Some(self.active),
-        };
-        index
-            .and_then(|i| self.tabs.get(i))
-            .is_some_and(|t| t.kind == Kind::Project)
-    }
-
     /// What a Word or Sheet verb's [`Effect`] asks of the window.
     fn apply_effect(&mut self, effect: &Effect, window: &mut Window, cx: &mut Context<Self>) {
         if effect.repaint || effect.focus.is_some() {
             self.close_menu();
         }
-        if effect.sheet_switched {
+        if effect.drops_grid_state(self.active) {
             self.drop_grid_state();
         }
         if let Some(i) = effect.focus {

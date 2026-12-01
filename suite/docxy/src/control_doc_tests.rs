@@ -242,3 +242,40 @@ fn doc_save_is_the_hosts() {
     assert!(doc_verb(&mut tabs, 0, "doc.save", &args("{}"), DocPolicy::default()).is_none());
     assert!(doc_verb(&mut tabs, 0, "cell.get", &args("{}"), DocPolicy::default()).is_none());
 }
+
+#[test]
+fn the_header_editor_a_dialog_and_track_changes_refuse_in_the_uis_words() {
+    let mut tabs = vec![word()];
+    tabs[0].hf_edit = Some(HfEdit {
+        editor: Editor::new(empty_doc()),
+        part_name: "word/header1.xml".into(),
+        is_header: true,
+        section: 0,
+        variant: docxcore::package::HeaderVariant::Default,
+        show_text: true,
+    });
+    for verb in ["doc.insert", "doc.undo"] {
+        let e = call(&mut tabs, verb, r#"{"at":0,"text":"x"}"#).unwrap_err();
+        assert_eq!(e, HF_OPEN, "{verb}");
+    }
+    call(&mut tabs, "doc.read", "{}").unwrap();
+    tabs[0].hf_edit = None;
+
+    let d = crate::reopen_dialog(std::path::Path::new("/tmp/Notes.docx"), OpenMode::Normal);
+    let title = d.title.clone();
+    tabs[0].dialogs.push(d);
+    let e = call(&mut tabs, "doc.append", r#"{"text":"x"}"#).unwrap_err();
+    assert_eq!(e, format!("a dialog is open: {title}"));
+    tabs[0].dialogs.clear();
+
+    if let Surface::Doc(ed) = &mut tabs[0].surface {
+        ed.set_track_changes(Some(docxcore::editor::TrackAuthor {
+            author: "Agent".into(),
+            clock: || "2026-12-01T00:00:00Z".into(),
+        }));
+    }
+    let e = call(&mut tabs, "doc.append", r#"{"text":"- x","markdown":true}"#).unwrap_err();
+    assert!(e.starts_with("Track Changes is on"), "{e}");
+    assert_eq!(texts(&tabs[0]).len(), 3, "nothing was written");
+    assert!(!tabs[0].dirty);
+}

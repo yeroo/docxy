@@ -786,6 +786,11 @@ the AutoRecover copy was discarded`. The ignored desktop test
 `uiharness/tests/autorecover.rs` kills an instance after a tick and checks the
 relaunch, Document Recovery included.
 
+`call agent-control {"on":bool}` sets Settings' "Allow control by agents
+(MCP)" (#2327, on by default) and answers `state`, whose `agent_control`
+reads it back. A harness instance's own control server ignores it: only the
+setting changes, so a case checks the saved value, not the server.
+
 `call keep-drafts {"on":bool}` sets Settings' "Keep the last AutoRecovered
 version if I close without saving" (#613, on by default). With it and
 AutoRecover on, a workbook closed with Don't Save after a hot-exit write while
@@ -1727,7 +1732,7 @@ stands for a press outside the menu (`click-cell`, `drag`, `fill-drag`,
 `focus-field`, `ribbon-click`, `title-tab`, `close-tab`, `selection-set`,
 `open`, `backstage` open and close (not `read`), `backstage-close`,
 `inspect` with `remove`,
-`theme-set`, `ask-on-close`, `autorecover`, `keep-drafts`, `user-name`,
+`theme-set`, `ask-on-close`, `autorecover`, `keep-drafts`, `agent-control`, `user-name`,
 `autocorrect`, `trusted-clear`,
 `open-draft`,
 `enable-editing`, `edit-anyway`, `close-window`, `window-new`, `window-select` and the

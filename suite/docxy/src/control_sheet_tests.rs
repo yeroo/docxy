@@ -56,7 +56,7 @@ fn reads_answer_terminal_xlsxys_shapes() {
     assert_eq!(stats.get("sum").and_then(Json::as_f64), Some(12.));
     let (eval, _) = call(&mut tabs, "formula.eval", r#"{"formula":"=A1*A2"}"#).unwrap();
     assert_eq!(eval.get("value").and_then(Json::as_f64), Some(35.));
-    let (found, _) = call(&mut tabs, "find", r#"{"query":"7"}"#).unwrap();
+    let (found, _) = call(&mut tabs, "sheet.find", r#"{"query":"7"}"#).unwrap();
     assert_eq!(found.get("count").and_then(Json::as_usize), Some(1));
     let (list, _) = call(&mut tabs, "sheet.list", "{}").unwrap();
     assert_eq!(
@@ -212,4 +212,97 @@ fn a_verb_aimed_at_another_kind_of_tab_names_the_kind() {
     assert_eq!(e, "the active tab is not a workbook");
     let (cell, _) = call(&mut tabs, "cell.get", r#"{"ref":"A1","tab":1}"#).unwrap();
     assert_eq!(cell.get("value").and_then(Json::as_f64), Some(5.));
+}
+
+/// Bare `find` is Project's: a workbook never answers it, so yppxy's
+/// bridge and `project_find` never get cells back.
+#[test]
+fn bare_find_is_not_a_sheet_verb() {
+    let mut tabs = vec![sheet()];
+    assert!(sheet_verb(&mut tabs, 0, "find", &args(r#"{"query":"7"}"#)).is_none());
+}
+
+#[test]
+fn a_block_past_the_last_row_or_column_is_refused_whole() {
+    let mut tabs = vec![sheet()];
+    let last_row = gridcore::sheet::MAX_ROWS;
+    for a in [
+        format!(r#"{{"start":"A{last_row}","rows":[["a"],["b"]]}}"#),
+        r#"{"start":"XFD1","rows":[["a","b"]]}"#.to_string(),
+        r#"{"start":"XFC1","rows":[["a"],["b","c","d"]]}"#.to_string(),
+    ] {
+        let e = call(&mut tabs, "range.set", &a).unwrap_err();
+        assert_eq!(e, RANGE_PAST_THE_EDGE, "{a}");
+    }
+    assert!(!tabs[0].dirty);
+    assert!(view(&tabs[0]).undo.is_empty(), "nothing was written");
+    // Up to the edge is fine.
+    call(
+        &mut tabs,
+        "range.set",
+        &format!(r#"{{"start":"XFD{}","rows":[["x"],["y"]]}}"#, last_row - 1),
+    )
+    .unwrap();
+    assert_eq!(
+        text(&tabs[0], last_row - 1, gridcore::sheet::MAX_COLS - 1),
+        "y"
+    );
+}
+
+/// Every sheet.add and sheet.remove moves the sheets the grid state names,
+/// and drops it only when the tab is the one in front.
+#[test]
+fn moving_sheets_drops_the_grid_state_of_the_tab_in_front_only() {
+    let mut tabs = vec![blank_docx_tab("Doc.docx"), sheet()];
+    let (_, effect) = sheet_verb(&mut tabs, 0, "sheet.add", &args(r#"{"tab":1}"#))
+        .unwrap()
+        .unwrap();
+    assert!(effect.sheets_moved);
+    assert_eq!(effect.edited_tab, Some(1));
+    assert!(!effect.drops_grid_state(0), "a background workbook");
+    assert!(effect.drops_grid_state(1));
+    // Removing a sheet that is not in view renumbers the others all the same.
+    let mut tabs = vec![sheet()];
+    call(&mut tabs, "sheet.add", "{}").unwrap();
+    view_mut(&mut tabs[0]).active = 1;
+    let (_, effect) = call(&mut tabs, "sheet.remove", r#"{"sheet":0}"#).unwrap();
+    assert!(effect.drops_grid_state(0));
+    let (_, effect) = call(&mut tabs, "cell.set", r#"{"ref":"A1","text":"1"}"#).unwrap();
+    assert!(!effect.drops_grid_state(0), "an entry moves no sheet");
+}
+
+#[test]
+fn stats_over_the_whole_sheet_read_only_the_cells_there() {
+    let mut tabs = vec![sheet()];
+    let started = std::time::Instant::now();
+    let (stats, _) = call(&mut tabs, "sheet.stats", r#"{"range":"A1:XFD1048576"}"#).unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    assert_eq!(stats.get("sum").and_then(Json::as_f64), Some(12.));
+    assert_eq!(stats.get("count").and_then(Json::as_usize), Some(2));
+}
+
+#[test]
+fn a_write_that_changes_nothing_leaves_the_tab_clean() {
+    let mut tabs = vec![sheet()];
+    for (verb, a) in [
+        ("range.clear", r#"{"range":"D1:E9"}"#),
+        ("range.set", r#"{"start":"D1","rows":[]}"#),
+        ("sheet.rename", r#"{"sheet":0,"name":"Sheet1"}"#),
+    ] {
+        let (_, effect) = call(&mut tabs, verb, a).unwrap_or_else(|e| panic!("{verb}: {e}"));
+        assert_eq!(effect, Effect::default(), "{verb}");
+        assert!(!tabs[0].dirty, "{verb}");
+        assert!(view(&tabs[0]).undo.is_empty(), "{verb}");
+    }
+}
+
+#[test]
+fn a_modal_dialog_on_the_tab_refuses_writes() {
+    let mut tabs = vec![sheet()];
+    let d = crate::reopen_dialog(std::path::Path::new("/tmp/Book1.xlsx"), OpenMode::Normal);
+    let title = d.title.clone();
+    tabs[0].dialogs.push(d);
+    let e = call(&mut tabs, "cell.set", r#"{"ref":"A1","text":"1"}"#).unwrap_err();
+    assert_eq!(e, format!("a dialog is open: {title}"));
+    call(&mut tabs, "cell.get", r#"{"ref":"A1"}"#).unwrap();
 }

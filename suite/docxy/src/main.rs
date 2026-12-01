@@ -5690,9 +5690,6 @@ impl CommentDraft {
 }
 
 impl DocTab {
-    /// Hand the body and the open header/footer editor the package's styles
-    /// part, so Bold and Italic toggle over what the table, paragraph and
-    /// character styles give (#1427). Free while the part is unchanged.
     /// One host edit of this document (a ribbon command, a ruler drag, a
     /// paste, a control verb, #2327): `f` runs on the header/footer editor
     /// while one is open, else on the body's, and answers what it returns
@@ -5724,6 +5721,9 @@ impl DocTab {
         Some(out)
     }
 
+    /// Hand the body and the open header/footer editor the package's styles
+    /// part, so Bold and Italic toggle over what the table, paragraph and
+    /// character styles give (#1427). Free while the part is unchanged.
     fn sync_editor_styles(&mut self) {
         let xml = self.run_styles.borrow_mut().current(self.pkg.as_ref()).0;
         if let Surface::Doc(ed) = &mut self.surface {
@@ -55407,7 +55407,7 @@ pub fn run(extensions: ext::Extensions) {
                 std::process::exit(2);
             }
         }
-    } else if !control::control_wanted(false, control::saved_agent_control(&config_root())) {
+    } else if !control::saved_agent_control(&config_root()) {
         // "Allow control by agents (MCP)" is off (#2327): no server, no
         // discovery file.
         None

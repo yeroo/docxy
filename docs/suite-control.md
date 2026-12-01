@@ -49,15 +49,18 @@ wire verb `<verb>` (a mounted namespace's to `<namespace>.<verb>`). Project's
 tools keep yppxy's names under `project_` (`project_tasks` is `task.list`),
 the one exception: both serve the same table (`projctl::mcp`). Every tool
 carries MCP's `annotations`: `readOnlyHint` on reads, `destructiveHint` on
-what deletes or discards, so a client asks before it runs one.
+what deletes, discards or can replace a file (`suite_save_as`,
+`word_doc_save`, `sheet_wb_save` with `replace`), so a client asks before it
+runs one.
 
 Every tool takes an optional `target`: a part of a running suite's instance id
 (`suite_list`) when several run. The Word, Sheet, Project and mounted tools
 take an optional `tab`: a zero-based index among all the window's tabs, or a
 case-insensitive part of a tab's title or path, of that tool's kind. Without
 it the active tab answers, and it must be of that kind: a Word verb on a
-workbook says `the active tab is not a Word document`. `find` is Sheet's and
-Project's both; the tab it is aimed at decides.
+workbook says `the active tab is not a Word document`. Bare `find` is
+Project's alone, as it was before (yppxy's bridge and `project_find` ask a
+Project and never get cells back); xlsxy's `find` is served as `sheet.find`.
 
 The verbs act on the selected window (the one `window-select` or the last
 focus chose).
@@ -67,12 +70,12 @@ focus chose).
 | Tool | Verb | Hints | What it does |
 |---|---|---|---|
 | `suite_list` | — | read-only | List the running suites (instance id, port, pid): pass one's id as target when several run. |
-| `suite_tabs_list` | `tabs.list` | read-only | List the open tabs of the suite's selected window: index, kind (word, sheet, project, mail, help, pdf, an extension's kind, or placeholder), … |
+| `suite_tabs_list` | `tabs.list` | read-only | List the open tabs of the suite's selected window: index, kind (word, sheet, project, mail, help, pdf or an extension's kind), title, path, dirty, … |
 | `suite_tab_activate` | `tab.activate` | — | Bring a tab to the front, as a click on it does. |
 | `suite_open` | `open` | — | Open a file as File > Open does (any type the suite opens: Word, workbook, Project, PDF, ...), and bring its tab to the front; a file already open … |
 | `suite_new` | `new` | — | Make a new tab, as File > New does. |
 | `suite_save` | `save` | — | Save a tab to its own file, as Save does. |
-| `suite_save_as` | `save-as` | — | Save a tab under a new name, as Save As does; the type follows the extension. |
+| `suite_save_as` | `save-as` | destructive | Save a tab under a new name, as Save As does; the type follows the extension. |
 | `suite_close` | `close` | destructive | Close a tab. |
 | `suite_window_activate` | `window.activate` | — | Bring the suite's selected window to the front of the desktop. |
 | `suite_app_info` | `app-info` | read-only | The suite's build: version, commit, last merged PR, build kind, loaded plugins and manuals. |
@@ -100,7 +103,7 @@ focus chose).
 | `word_doc_set_style` | `doc.set-style` | — | Set the paragraph style (Heading1-Heading6, Quote, SourceCode, Normal) and/or alignment (left, center, right, justify) of blocks start..end. |
 | `word_doc_undo` | `doc.undo` | — | Undo the document's last edit, as Undo does; done is false when there is nothing to undo. |
 | `word_doc_redo` | `doc.redo` | — | Redo the last undone edit; done is false when there is nothing to redo. |
-| `word_doc_save` | `doc.save` | — | Save the document to its file, or with path under a new name (save-as's rules: an existing file is refused unless replace is true). |
+| `word_doc_save` | `doc.save` | destructive | Save the document to its file, or with path under a new name (save-as's rules: an existing file is refused unless replace is true). |
 
 ### `sheet`
 
@@ -110,7 +113,7 @@ focus chose).
 | `sheet_sheet_list` | `sheet.list` | read-only | The sheets: index, name and used size. |
 | `sheet_sheet_read` | `sheet.read` | read-only | Read a sheet's non-empty cells (ref, value, text, formula); the used range by default, at most 5000 cells. |
 | `sheet_cell_get` | `cell.get` | read-only | Read one cell: value, display text and formula. |
-| `sheet_find` | `find` | read-only | Find text in values and formulas, every sheet or one: at most 200 matches. |
+| `sheet_sheet_find` | `sheet.find` | read-only | Find text in a workbook's values and formulas, every sheet or one: at most 200 matches (xlsxy's find; bare find is Project's). |
 | `sheet_formula_eval` | `formula.eval` | read-only | Evaluate a formula against the live workbook at ref (A1 by default) without writing it anywhere. |
 | `sheet_sheet_stats` | `sheet.stats` | read-only | Sum, count, numeric count, average, min and max over a range. |
 | `sheet_comment_list` | `comment.list` | read-only | Every comment of the workbook: sheet, cell, author and text. |
@@ -124,7 +127,7 @@ focus chose).
 | `sheet_row_delete` | `row.delete` | destructive | Delete rows from zero-based row at. |
 | `sheet_col_insert` | `col.insert` | — | Insert columns before zero-based column at. |
 | `sheet_col_delete` | `col.delete` | destructive | Delete columns from zero-based column at. |
-| `sheet_wb_save` | `wb.save` | — | Save the workbook to its file, or with path under a new name (save-as's rules: an existing file is refused unless replace is true). |
+| `sheet_wb_save` | `wb.save` | destructive | Save the workbook to its file, or with path under a new name (save-as's rules: an existing file is refused unless replace is true). |
 
 ### `project`
 
@@ -171,6 +174,7 @@ focus chose).
 The Word verbs answer terminal docxy's shapes and the Sheet verbs terminal
 xlsxy's ([agent-control.md](agent-control.md)), with these differences:
 
+- xlsxy's `find` is `sheet.find` (same arguments and reply).
 - `doc.path` and `wb.path` add the tab's `tab` index and `title`; `doc.path`
   says `final`, `protected_view` and `read_only` when they hold, `wb.path`
   `read_only` and `protected` always.
@@ -210,7 +214,13 @@ A verb refuses what the UI refuses, in the UI's words, and changes nothing:
   (`a cell entry is open on Sheet1!B2: finish or cancel it first`), and an
   entry the grid would refuse: a locked cell of a protected sheet, an
   unfinished formula, part of an array, a data-validation rule (its alert's
-  title and message), an insert that would push data off the sheet.
+  title and message), an insert that would push data off the sheet, a
+  `range.set` block that would run past the sheet's last row or column.
+
+A write that changes nothing (a `range.clear` of empty cells, a rename to
+the same name) leaves the tab clean and takes no undo step. On the tab in
+front, a verb that moves rows, columns or sheets first commits the comment
+or rename the person has open, as the ribbon's Insert and Delete do.
 
 A Sheet entry is read as typed text is, without typing's fixed decimal
 places (`5` stays 5).

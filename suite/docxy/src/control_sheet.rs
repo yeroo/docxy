@@ -14,6 +14,10 @@ use gridcore::sheet::{Cell, CellValue, cell_name, fmt_general, parse_cell_name, 
 
 /// The most cells one `sheet.read` returns; a larger read says `truncated`.
 const READ_CAP: usize = 5000;
+/// What `range.set` says of a block that would run past the sheet's edge.
+pub(crate) const RANGE_PAST_THE_EDGE: &str =
+    "range.set: the block would run past the edge of the sheet (nothing written)";
+
 /// The most matches one `find` returns.
 const FIND_CAP: usize = 200;
 
@@ -24,7 +28,7 @@ pub(crate) const SHEET_VERBS: &[(&str, bool)] = &[
     ("sheet.list", true),
     ("sheet.read", true),
     ("cell.get", true),
-    ("find", true),
+    ("sheet.find", true),
     ("formula.eval", true),
     ("sheet.stats", true),
     ("comment.list", true),
@@ -40,6 +44,21 @@ pub(crate) const SHEET_VERBS: &[(&str, bool)] = &[
     ("col.delete", false),
     ("wb.save", false),
 ];
+
+/// Whether `verb` moves cells or sheets: rows, columns, and the sheets
+/// themselves, under whatever names a position (#2327).
+pub(crate) fn moves_cells(verb: &str) -> bool {
+    matches!(
+        verb,
+        "row.insert"
+            | "row.delete"
+            | "col.insert"
+            | "col.delete"
+            | "sheet.add"
+            | "sheet.remove"
+            | "sheet.rename"
+    )
+}
 
 /// Whether `verb` is a Sheet verb that changes the workbook.
 pub(crate) fn sheet_writes(verb: &str) -> bool {
@@ -70,19 +89,23 @@ pub(crate) fn sheet_verb(
             "sheet.list" => read(sheet_list(view(tab))),
             "sheet.read" => read(sheet_read(view(tab), args)?),
             "cell.get" => read(cell_get(view(tab), args)?),
-            "find" => read(find(view(tab), args)?),
+            "sheet.find" => read(find(view(tab), args)?),
             "formula.eval" => read(formula_eval(view(tab), args)?),
             "sheet.stats" => read(sheet_stats(view(tab), args)?),
             "comment.list" => read(comment_list(view(tab))),
             _ => {
-                let (json, switched) = write(view_mut(tab), verb, args)?;
+                let done = write(view_mut(tab), verb, args)?;
+                if !done.changed {
+                    return read(done.json);
+                }
                 tab.sheet_edited();
                 Ok((
-                    json,
+                    done.json,
                     Effect {
                         repaint: true,
                         activity: true,
-                        sheet_switched: switched,
+                        sheets_moved: done.sheets_moved,
+                        edited_tab: Some(index),
                         ..Effect::default()
                     },
                 ))
@@ -223,8 +246,11 @@ fn cell_get(v: &SheetView, args: &Json) -> Result<Json, String> {
     })
 }
 
+/// `sheet.find`: xlsxy's `find` under its own name, as bare `find` stays
+/// Project's (yppxy's bridge and the `project_find` tool ask it of a
+/// Project and must never get cells back).
 fn find(v: &SheetView, args: &Json) -> Result<Json, String> {
-    let query = args.get_str("query").ok_or("find needs a 'query'")?;
+    let query = args.get_str("query").ok_or("sheet.find needs a 'query'")?;
     if query.is_empty() {
         return Err("empty query".into());
     }
@@ -289,16 +315,14 @@ fn sheet_stats(v: &SheetView, args: &Json) -> Result<Json, String> {
     let rg = args.get_str("range").ok_or("sheet.stats needs a 'range'")?;
     let (r1, c1, r2, c2) = parse_range(rg)?;
     let s = &v.pkg.workbook.sheets[si];
-    let mut values = Vec::new();
-    for r in r1..=r2 {
-        for c in c1..=c2 {
-            values.push(
-                s.cell(r, c)
-                    .map(|cl| cell_to_value(&cl.value))
-                    .unwrap_or(Value::Empty),
-            );
-        }
-    }
+    // The cells there are, not every address of the range: `range_stats`
+    // skips the empty ones, and a whole-sheet range has 1.7e10 of them.
+    let values: Vec<Value> = s
+        .cells
+        .range((r1, 0)..=(r2, u32::MAX))
+        .filter(|((_, c), _)| (c1..=c2).contains(c))
+        .map(|(_, cell)| cell_to_value(&cell.value))
+        .collect();
     let st = range_stats(&values);
     Ok(Json::obj(vec![
         ("sum", Json::Num(st.sum)),
@@ -330,12 +354,36 @@ fn comment_list(v: &SheetView) -> Json {
 
 // ---- writes ---------------------------------------------------------------
 
-/// A write's reply, and whether it moved the view to another sheet.
-fn write(v: &mut SheetView, verb: &str, args: &Json) -> Result<(Json, bool), String> {
+/// What a write did.
+struct Written {
+    json: Json,
+    /// Something changed: the tab turns dirty and an undo step was taken.
+    changed: bool,
+    /// The sheets were added to, removed or renumbered: the grid state
+    /// the view kept beside them goes, as the sheet tabs' own commands
+    /// drop it.
+    sheets_moved: bool,
+}
+
+fn written(json: Json, changed: bool) -> Written {
+    Written {
+        json,
+        changed,
+        sheets_moved: false,
+    }
+}
+
+/// The count `key` of a write's reply: nothing changed when it is 0.
+fn counted(json: Json, key: &str) -> Written {
+    let changed = json.get(key).and_then(Json::as_usize) != Some(0);
+    written(json, changed)
+}
+
+fn write(v: &mut SheetView, verb: &str, args: &Json) -> Result<Written, String> {
     match verb {
-        "cell.set" => cell_set(v, args).map(|j| (j, false)),
-        "range.set" => range_set(v, args).map(|j| (j, false)),
-        "range.clear" => range_clear(v, args).map(|j| (j, false)),
+        "cell.set" => cell_set(v, args).map(|j| written(j, true)),
+        "range.set" => range_set(v, args).map(|j| counted(j, "set")),
+        "range.clear" => range_clear(v, args).map(|j| counted(j, "cleared")),
         "sheet.add" => {
             let requested = args.get_str("name").unwrap_or("Sheet");
             if let Some(why) = gridcore::sheet::sheet_name_error(requested) {
@@ -344,13 +392,14 @@ fn write(v: &mut SheetView, verb: &str, args: &Json) -> Result<(Json, bool), Str
             let name = v.pkg.workbook.free_sheet_name(requested);
             // As the sheet tabs' +: one undo step, and the new sheet in view.
             let idx = v.add_sheet(&name);
-            Ok((
-                Json::obj(vec![
+            Ok(Written {
+                json: Json::obj(vec![
                     ("sheet", Json::Num(idx as f64)),
                     ("name", Json::Str(name)),
                 ]),
-                true,
-            ))
+                changed: true,
+                sheets_moved: true,
+            })
         }
         "sheet.rename" => {
             let si = sheet_arg_required(v, args)?;
@@ -358,34 +407,41 @@ fn write(v: &mut SheetView, verb: &str, args: &Json) -> Result<(Json, bool), Str
             if let Some(why) = gridcore::sheet::sheet_name_error(name.trim()) {
                 return Err(format!("sheet.rename: {why}"));
             }
+            // The same name (as the rename bar compares it) changes nothing.
+            if v.pkg.workbook.sheets[si].name.trim() == name.trim() {
+                let json = Json::obj(vec![("name", Json::Str(name.trim().into()))]);
+                return Ok(written(json, false));
+            }
             if !rename_sheet(v, si, name) {
                 return Err(format!(
                     "sheet.rename: a sheet is already named '{}'",
                     name.trim()
                 ));
             }
-            Ok((
+            Ok(written(
                 Json::obj(vec![("name", Json::Str(name.trim().into()))]),
-                false,
+                true,
             ))
         }
         "sheet.remove" => {
             let si = sheet_arg_required(v, args)?;
-            let was_active = v.active == si;
             if !v.delete_sheet(si) {
                 return Err("cannot remove the last sheet".into());
             }
-            Ok((
-                Json::obj(vec![
+            // Every delete renumbers the sheets after it, whichever is in
+            // view, as the sheet tab's × does.
+            Ok(Written {
+                json: Json::obj(vec![
                     ("removed", Json::Num(si as f64)),
                     ("sheets", Json::Num(v.pkg.workbook.sheets.len() as f64)),
                     ("active", Json::Num(v.active as f64)),
                 ]),
-                was_active,
-            ))
+                changed: true,
+                sheets_moved: true,
+            })
         }
         "row.insert" | "row.delete" | "col.insert" | "col.delete" => {
-            structural(v, verb, args).map(|j| (j, false))
+            structural(v, verb, args).map(|j| written(j, true))
         }
         other => Err(format!("unknown verb '{other}'")),
     }
@@ -445,6 +501,20 @@ fn range_set(v: &mut SheetView, args: &Json) -> Result<Json, String> {
         .get("rows")
         .and_then(Json::as_array)
         .ok_or("range.set needs a 'rows' array")?;
+    // A block that would run past the sheet's last row or column is
+    // refused whole, as a paste that would is: Excel refuses a file with
+    // a cell there.
+    let widest = rows
+        .iter()
+        .map(|r| r.as_array().map_or(0, <[Json]>::len))
+        .max()
+        .unwrap_or(0);
+    let past = |start: u32, n: usize, max: u32| u64::from(start) + n as u64 > u64::from(max);
+    if past(r0, rows.len(), gridcore::sheet::MAX_ROWS)
+        || past(c0, widest, gridcore::sheet::MAX_COLS)
+    {
+        return Err(RANGE_PAST_THE_EDGE.into());
+    }
     let mut changes = Vec::new();
     let (mut r1, mut c1) = (r0, c0);
     for (i, row) in rows.iter().enumerate() {

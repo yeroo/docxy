@@ -1,12 +1,15 @@
 # The suite's control verbs (#2327) through the harness's fallthrough to
 # the one dispatch the normal control server uses: the Word and Sheet verbs
-# edit the live tab as one undo step that the keyboard's Undo takes back,
-# the suite verbs list, make, activate and close tabs, and a namespace an
-# extension mounts (the test extension's `fixture`) answers from its tab's
-# surface, its write through a task the pump awaits. The harness keeps its
-# own `open` and `save-as`, so the control versions of those are unit
-# tests (`control_suite::tests`), as is every refusal. The instance starts
-# with one document tab; each test leaves only that one.
+# edit the live tab as one undo step that the keyboard's Undo takes back, a
+# verb that moves rows commits the comment bar first, `doc.save` saves a
+# tab behind the one in front and leaves it in front, the suite verbs list,
+# make, activate and close tabs, and a namespace an extension mounts (the
+# test extension's `fixture`) answers from its tab's surface, its write
+# through a task the pump awaits. The harness keeps its own `open` and
+# `save-as`; the control versions' decisions are unit tests
+# (`control_suite::tests`: tab rows, close, save and save-as checks), as are
+# the refusals (`control_doc::tests`, `control_sheet::tests`). The instance
+# starts with one document tab; each test leaves only that one.
 ext fixture
 
 test issue 2327 Word verbs edit the live document as one undo step
@@ -76,5 +79,36 @@ test issue 2327 new makes a tab and an extension's namespace answers from it
   call fixture.status {"tab":1}
   assert reply.marks is 1
   call close {"tab":1}
+  call tabs.list {}
+  assert reply.tabs.0.kind is word
+
+test issue 2327 a row insert by control commits the open comment to its cell first
+  open copy:../fixtures/basic.xlsx
+  click A3
+  call ribbon-click {"tab":"Review","command":"New Comment"}
+  type On A3
+  call row.insert {"at":0}
+  assert comment_edit is null
+  call comment.list {}
+  assert reply.comments.0.ref is A4
+  call close {"discard":true}
+
+test issue 2327 doc.save saves a tab behind the one in front and leaves it in front
+  open copy:../fixtures/basic.docx
+  call doc.insert {"at":0,"text":"Saved by an agent"}
+  open copy:../fixtures/basic.xlsx
+  call tabs.list {}
+  assert reply.active is 2
+  assert reply.tabs.1.dirty is true
+  call doc.save {"tab":1}
+  assert reply.modified is false
+  call tabs.list {}
+  assert reply.active is 2
+  assert reply.tabs.1.dirty is false
+  call close {"tab":2}
+  call close {"tab":1}
+  call new {"kind":"word"}
+  call-error save {} => this tab needs a name
+  call close {}
   call tabs.list {}
   assert reply.tabs.0.kind is word

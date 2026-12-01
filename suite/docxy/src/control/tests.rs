@@ -465,7 +465,7 @@ fn each_agent_edit_is_undoable_and_changes_only_its_inactive_target() {
                 repaint: true,
                 activity: true,
                 focus: None,
-                sheet_switched: false,
+                ..Effect::default()
             }
         );
         assert_eq!(snapshot(&tabs[0]), untouched);

@@ -10,9 +10,21 @@ pub(crate) struct Effect {
     pub repaint: bool,
     pub activity: bool,
     pub focus: Option<usize>,
-    /// A workbook verb moved its tab's view to another sheet (#2327): what
-    /// belongs to the grid left goes, as on a sheet switch.
-    pub sheet_switched: bool,
+    /// A workbook verb added, removed or renumbered its tab's sheets
+    /// (#2327): what the grid keeps beside them goes, as the sheet tabs'
+    /// own commands drop it, when that tab is the one in front.
+    pub sheets_moved: bool,
+    /// The tab a Sheet verb changed (#2327).
+    pub edited_tab: Option<usize>,
+}
+
+impl Effect {
+    /// Whether the grid state the window keeps for its active tab (the
+    /// rename bar, the comment bar, the name box) goes (#2327): only when
+    /// the tab whose sheets moved is that one.
+    pub(crate) fn drops_grid_state(&self, active: usize) -> bool {
+        self.sheets_moved && self.edited_tab == Some(active)
+    }
 }
 
 impl Effect {
@@ -395,12 +407,6 @@ pub(crate) struct ControlLink {
     /// The harness's link, which "Allow control by agents" never stops
     /// (#2327).
     pub(crate) harness: bool,
-}
-
-/// Whether the normal control server runs: always for the harness, else
-/// as "Allow control by agents (MCP)" says (#2327).
-pub(crate) fn control_wanted(harness: bool, setting: bool) -> bool {
-    harness || setting
 }
 
 /// "Allow control by agents (MCP)" as `session.json` under config root
