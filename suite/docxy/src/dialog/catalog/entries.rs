@@ -913,15 +913,15 @@ dialogs! {
         accept_closes: true,
         unreachable: Some("only a build with an extension draws its Enabled switch; the typing cases register none"),
     }
-    // A format plugin's text setting (#2328), from its row in Settings: the
-    // typing cases load no plugin; `ext-settings-plugin.uit` types in the
-    // fixture plugin's.
+    // A format plugin's text setting (#2328), from its row in Settings: one
+    // text field, `value`. The typing cases load no plugin, so it lists none
+    // for them; `ext-settings-plugin.uit` types in the fixture plugin's.
     PLUGIN_SETTING = "plugin-setting" {
         surface: Surface::Doc,
         file: "doc-app",
         fixture: DOCX,
         open: &[],
-        fields: &[Field::text("value")],
+        fields: &[],
         reopen: &[],
         accept_closes: true,
         unreachable: Some("opened from a format plugin's settings; the typing cases load no plugin"),
