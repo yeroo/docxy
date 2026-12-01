@@ -1467,6 +1467,8 @@ fn prefs() -> Prefs {
         autocorrect: String::new(),
         user_name: String::new(),
         user_initials: String::new(),
+        ext: Default::default(),
+        held: Vec::new(),
     }
 }
 
@@ -4268,4 +4270,27 @@ fn a_close_that_would_not_ask_stops_for_a_pdf_tab_with_unsaved_values() {
         CloseStep::Ask,
         "committed, then asked"
     );
+}
+
+/// #2328: turning an extension off refuses at the first tab of it with a
+/// dialog over it, as that tab's own close would; another kind's dialog or
+/// a tab of it with none does not.
+#[test]
+fn a_tab_of_the_extension_under_a_dialog_stops_turning_it_off() {
+    let fixture = crate::ext_kinds::ExtId::intern("fixture");
+    let ext = |dialog: bool| {
+        let mut t = tab(Kind::Docx);
+        t.kind = Kind::Ext(fixture);
+        if dialog {
+            t.dialogs.push(crate::user_name::dialog("A", "A"));
+        }
+        t
+    };
+    let mut doc = tab(Kind::Docx);
+    doc.dialogs.push(crate::user_name::dialog("A", "A"));
+    let is_fixture = |k: Kind| k == Kind::Ext(fixture);
+    let tabs = vec![doc, ext(false), ext(true), ext(true)];
+    assert_eq!(first_under_dialog(&tabs, &is_fixture), Some(2));
+    assert_eq!(first_under_dialog(&tabs[..2], &is_fixture), None);
+    assert_eq!(first_under_dialog(&tabs, &|k| k == Kind::Look), None);
 }

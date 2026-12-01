@@ -28,6 +28,11 @@
 //! ([`TabSurface::may_close`], #2260): its tab's close button, File > Close,
 //! closing its window or quitting then keep the tab, and it asks in its view.
 //!
+//! An extension may add a section to the suite's settings
+//! ([`SettingsSection`], #2328), under the Enabled switch the suite draws
+//! for every registered extension: one that is off has no File > New card,
+//! no tab and no factory call. [`enabled`] tells a host which are on.
+//!
 //! An extension may serve its own control verbs and MCP tools on the
 //! suite's one control server ([`ControlNamespace`], #2327): `suite --mcp`
 //! lists them beside the suite's own, and a call reaches the tab it names
@@ -646,8 +651,10 @@ pub type Factory = Rc<dyn Fn(&mut App) -> Result<Box<dyn TabSurface>, String>>;
 /// that opens a tab drawn by `factory`'s surface, exactly as a Mail tab is
 /// (its ribbon, File pages, [`CloseTab`], [`ShowBackstagePage`], tearing off
 /// and View > Window > New Window). Its tabs are saved in the session by
-/// `id` and restored with it; a build that does not register `id` restores
-/// such a tab as a placeholder and keeps it in the session.
+/// `id` and restored with it. A build that does not register `id`, or one
+/// where the user switched it off in Settings (#2328), holds such a tab's
+/// session row instead (no tab is made) and writes it back, so a build that
+/// has it on restores it.
 ///
 /// `id` is stable (the session holds it): lowercase ASCII letters, digits,
 /// `.`, `_` and `-`, and none of the suite's own kinds (`docx`, `xlsx`,
@@ -675,6 +682,9 @@ pub struct ExtKind {
     pub accent: Option<(u32, u32)>,
     /// Makes the surface of a new tab of this kind.
     pub factory: Factory,
+    /// Its section in the suite's settings (#2328), below its Enabled
+    /// switch. `None` draws the switch alone, titled with [`Self::name`].
+    pub settings: Option<SettingsSection>,
 }
 
 impl ExtKind {
@@ -694,6 +704,7 @@ impl ExtKind {
             icon: None,
             accent: None,
             factory,
+            settings: None,
         }
     }
     pub fn icon(mut self, icon: RibbonIcon) -> Self {
@@ -706,6 +717,69 @@ impl ExtKind {
         self.accent = Some((light, dark));
         self
     }
+    /// Its section in the suite's settings (#2328).
+    pub fn settings(mut self, section: SettingsSection) -> Self {
+        self.settings = Some(section);
+        self
+    }
+}
+
+/// Makes the view of an extension's settings section (#2328).
+pub type SettingsFactory = Rc<dyn Fn(&mut Window, &mut App) -> AnyView>;
+
+/// An extension's section in the suite's settings (#2328): File's Settings,
+/// after the suite's own, one per registered extension in registration
+/// order (Mail, then each [`ExtKind`], then the format plugins). The suite
+/// draws the title row (`label`, and `icon` as a mask in the text's ink)
+/// and the Enabled switch, then the view `factory` makes, at its natural
+/// height in the page's scrolling column.
+///
+/// The view is made once per window, the first time File's Settings is
+/// drawn there (File's default page, which Info and Export fall back to
+/// without a tab of theirs; never for the Start screen, New, Account or an
+/// extension's own File page), whether or not the extension is on (off, the
+/// suite dims it):
+/// keep it light, and start no engine, sign-in or network for it. It is
+/// there whether or not a tab of the extension is open, unlike a
+/// [`TabSurface::backstage_pages`] page. The extension owns what it shows
+/// and saves; [`suite_theme`] gives the suite's colours, and the suite
+/// redraws the view when they change. Its id is the extension's: `mail` for
+/// [`Extensions::mail_settings`], the kind's id for [`ExtKind::settings`].
+#[non_exhaustive]
+#[derive(Clone)]
+pub struct SettingsSection {
+    pub label: String,
+    pub icon: Option<RibbonIcon>,
+    pub factory: SettingsFactory,
+}
+
+impl SettingsSection {
+    /// A section titled `label`, no icon, its view made by `factory`.
+    pub fn new(
+        label: impl Into<String>,
+        factory: impl Fn(&mut Window, &mut App) -> AnyView + 'static,
+    ) -> Self {
+        SettingsSection {
+            label: label.into(),
+            icon: None,
+            factory: Rc::new(factory),
+        }
+    }
+    pub fn icon(mut self, icon: RibbonIcon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+}
+
+/// Whether extension `id` is registered in this build and switched on in
+/// the suite's settings (#2328): `mail` for Mail, an [`ExtKind`]'s id, or
+/// `plugin:<key>` for a format plugin (its file name lower-cased, without
+/// the library extension). False for an id this build does not register.
+/// A host asks it to leave an off extension's own pieces out (its
+/// [`ControlNamespace`], a tray, a background task). A format plugin's
+/// switch takes effect when the suite next starts; this says the switch.
+pub fn enabled(id: &str, cx: &App) -> bool {
+    crate::ext_settings::enabled(id, cx)
 }
 
 /// What a build links in. Every field is optional.
@@ -713,6 +787,9 @@ impl ExtKind {
 pub struct Extensions {
     /// Draws Mail tabs (File > New > Mail, a restored Mail tab).
     pub mail: Option<Factory>,
+    /// Mail's section in the suite's settings (#2328), below its Enabled
+    /// switch; read only with [`Self::mail`]. `None` draws the switch alone.
+    pub mail_settings: Option<SettingsSection>,
     /// Further tab kinds (#2253), their File > New cards after the suite's
     /// own, in this order.
     pub kinds: Vec<ExtKind>,
@@ -731,6 +808,9 @@ pub fn suite_theme_for(kind_id: &str, cx: &App) -> SuiteTheme {
 
 pub(crate) struct Installed {
     pub(crate) mail: Option<Factory>,
+    /// Mail's settings section (#2328), its icon registered; only with a
+    /// Mail factory.
+    pub(crate) mail_settings: Option<crate::ext_settings::Section>,
     pub(crate) kinds: Vec<crate::ext_kinds::Registered>,
     pub(crate) control: Vec<ControlNamespace>,
 }
@@ -745,8 +825,14 @@ pub(crate) fn install(cx: &mut App, extensions: Extensions) -> Vec<String> {
     let (kinds, mut errors) = crate::ext_kinds::validate(extensions.kinds);
     let (control, control_errors) = crate::control_tools::validate_namespaces(extensions.control);
     errors.extend(control_errors);
+    let mail_settings = extensions
+        .mail
+        .as_ref()
+        .and(extensions.mail_settings)
+        .map(crate::ext_settings::Section::from_ext);
     cx.set_global(Installed {
         mail: extensions.mail,
+        mail_settings,
         kinds,
         control,
     });
@@ -759,8 +845,18 @@ pub(crate) fn control_namespaces(cx: &App) -> &[ControlNamespace] {
         .map_or(&[], |i| i.control.as_slice())
 }
 
-/// A new Mail surface, when an extension draws Mail: `None` without one.
+/// Whether this App has a Mail extension, switched on or not (#2328).
+pub(crate) fn mail_registered(cx: &App) -> bool {
+    cx.try_global::<Installed>()
+        .is_some_and(|i| i.mail.is_some())
+}
+
+/// A new Mail surface, when an extension draws Mail and it is on (#2328):
+/// `None` without one, or while it is off.
 pub(crate) fn new_mail(cx: &mut App) -> Option<Result<Box<dyn TabSurface>, String>> {
+    if !crate::ext_settings::enabled(crate::ext_settings::MAIL_ID, cx) {
+        return None;
+    }
     let factory = cx.try_global::<Installed>()?.mail.clone()?;
     Some(factory(cx))
 }

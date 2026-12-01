@@ -66,6 +66,7 @@ pub mod ext;
 mod ext_fixture;
 mod ext_kinds;
 mod ext_ribbon;
+mod ext_settings;
 mod field_edit;
 mod file_keys;
 mod font_box;
@@ -520,6 +521,14 @@ struct Session {
     user_name: String,
     #[serde(default)]
     user_initials: String,
+    /// The extensions switched off in Settings (#2328): `mail`, a kind's
+    /// id, `plugin:<key>`. Absent, every one is on; an id this build does
+    /// not register is kept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    extensions_off: Vec<String>,
+    /// The format plugins' settings (#2328), by plugin key, then field id.
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    plugin_settings: serde_json::Map<String, serde_json::Value>,
 }
 
 fn autorecover_default() -> u32 {
@@ -558,6 +567,8 @@ impl Default for Session {
             sheet_editing: String::new(),
             user_name: String::new(),
             user_initials: String::new(),
+            extensions_off: Vec::new(),
+            plugin_settings: Default::default(),
         }
     }
 }
@@ -580,6 +591,11 @@ struct Prefs {
     autocorrect: String,
     user_name: String,
     user_initials: String,
+    /// The extension settings (#2328), the App's ([`ext_settings::State`]).
+    ext: ext_settings::Saved,
+    /// The session rows of extensions that are off or not registered
+    /// (#2328), written after every window's tabs.
+    held: Vec<PersistTab>,
 }
 
 /// Environment variable that redirects every file the app persists — the
@@ -6078,6 +6094,10 @@ struct Docxy {
     /// Allow control by agents (MCP, #2327): the normal control server runs.
     /// Shared by every window, as the control server is the app's.
     agent_control: bool,
+    /// The extensions' settings views this window made (#2328), by
+    /// extension id: made the first time File draws its Settings here
+    /// (`shows_settings_page`).
+    ext_setting_views: std::collections::HashMap<String, AnyView>,
     /// File › Options › Advanced › Editing for every sheet tab (#672),
     /// persisted in `session.json`: the source of truth. Each `SheetView`
     /// keeps a copy that [`stamp_edit_opts`] refreshes on restore, on a
@@ -16889,6 +16909,10 @@ fn write_session_with(
     hot_seq: usize,
 ) -> Vec<PersistTab> {
     let replaced = session_tabs_on_disk(root);
+    // The held rows of extensions that are off or not registered (#2328)
+    // go after the other windows' tabs, once, from whichever window writes.
+    let extra: Vec<PersistTab> = extra.iter().chain(&prefs.held).cloned().collect();
+    let extra = extra.as_slice();
     let own = write_sidecars(
         root,
         tabs,
@@ -16922,6 +16946,8 @@ fn write_session_with(
         ),
         user_name: prefs.user_name,
         user_initials: prefs.user_initials,
+        extensions_off: prefs.ext.off,
+        plugin_settings: prefs.ext.plugin_values,
     };
     // A session that is there but could not be read may name any sidecar:
     // nothing is pruned until a write can see what it replaces.
@@ -17207,6 +17233,8 @@ mod session_union_tests {
             autocorrect: String::new(),
             user_name: "Tester".into(),
             user_initials: "T".into(),
+            ext: Default::default(),
+            held: Vec::new(),
         }
     }
 
@@ -17380,12 +17408,11 @@ mod session_union_tests {
     /// not, is a Mail row (`look`) with its `ext_kind`, so an older build
     /// reads the session. It restores as its kind, a placeholder with its
     /// title, the next write writes it back the same, and attaching asks a
-    /// registered kind's factory and tells an unregistered one's tab it is
-    /// not available. `ext_kind` on a row that is not Mail's is a hand
+    /// registered kind's factory, never an unregistered one's. `ext_kind` on a row that is not Mail's is a hand
     /// edit: the row restores by its `kind`, and the id is dropped.
     #[test]
     fn extension_kind_tabs_round_trip_by_their_id() {
-        use super::{AttachStep, Surface, attach_step, ext_kinds::ExtId, mark_unavailable_kinds};
+        use super::{AttachStep, Surface, attach_step, ext_kinds::ExtId};
         let root = fresh_root("ext-kinds");
         let session: Session = serde_json::from_str(
             r#"{"active": 1, "tabs": [
@@ -17430,14 +17457,9 @@ mod session_union_tests {
         );
         assert_eq!(attach_step(&tabs[2], name_of), None);
         assert_eq!(attach_step(&tabs[3], name_of), None);
-        // Restored, a tab of a kind this build lacks says so; one it has,
-        // Mail's and a document's say nothing of it.
-        let mut tabs = tabs;
-        mark_unavailable_kinds(&mut tabs, |id| id == fixture);
-        let statuses: Vec<&str> = tabs.iter().map(|t| t.status.as_ref()).collect();
-        assert_eq!(statuses[..3], ["", "", "gone: not available in this build"]);
-        assert_ne!(statuses[3], "gone: not available in this build");
-        assert_eq!(attach_step(&tabs[2], name_of), None);
+        // `Docxy::new` holds a row of a kind this build lacks before the
+        // restore (#2328, `ext_settings::split_held`), so no such tab is
+        // made there; `restore_session_noting` alone still makes one.
 
         write_session_with(&root, &tabs, 1, prefs(), SessionWrite::All, &[], 0);
         let text = std::fs::read_to_string(session_path_in(&root)).unwrap();
@@ -17498,20 +17520,26 @@ mod session_union_tests {
         assert_eq!(attach_step(&t, name_of), None);
     }
 
-    /// #2253: the public build's `Extensions::default()` gives File > New
-    /// the suite's four cards alone; a registered kind's card comes after
-    /// them, opening a tab of that kind.
+    /// #2253, #2328: the public build's `Extensions::default()` gives File >
+    /// New the suite's three cards alone; Mail's comes with a Mail extension
+    /// that is on, and a registered kind's card after them, opening a tab of
+    /// that kind.
     #[test]
-    fn new_cards_are_the_four_then_each_registered_kind() {
+    fn new_cards_are_the_suites_then_each_registered_kind() {
         use super::{ext, ext_fixture, ext_kinds, new_cards_of};
         let (kinds, errors) = ext_kinds::validate(ext::Extensions::default().kinds);
         assert!(errors.is_empty());
-        let ids: Vec<String> = new_cards_of(&kinds)
-            .iter()
-            .map(|c| c.id.to_string())
-            .collect();
+        let kinds: Vec<&ext_kinds::Registered> = kinds.iter().collect();
+        let ids = |cards: Vec<super::NewCardNow>| -> Vec<String> {
+            cards.iter().map(|c| c.id.to_string()).collect()
+        };
+        // No Mail registered (or Mail off, #2328): no Mail card.
         assert_eq!(
-            ids,
+            ids(new_cards_of(false, &kinds)),
+            ["new-doc-card", "new-xls-card", "new-project-card"]
+        );
+        assert_eq!(
+            ids(new_cards_of(true, &kinds)),
             [
                 "new-doc-card",
                 "new-xls-card",
@@ -17520,7 +17548,10 @@ mod session_union_tests {
             ]
         );
         let (kinds, _) = ext_kinds::validate(vec![ext_fixture::kind(false)]);
-        let cards = new_cards_of(&kinds);
+        let kinds: Vec<&ext_kinds::Registered> = kinds.iter().collect();
+        assert_eq!(new_cards_of(false, &kinds).len(), 4);
+        assert_eq!(new_cards_of(false, &[]).len(), 3);
+        let cards = new_cards_of(true, &kinds);
         assert_eq!(cards.len(), 5);
         let c = &cards[4];
         assert_eq!(c.id.as_ref(), "new-ext-card:fixture");
@@ -19001,17 +19032,23 @@ struct NewCardNow {
     icon: Option<&'static str>,
 }
 
-/// The New page's cards, in order: the suite's four, then one per further
-/// extension kind this App registers (#2253). `Extensions::default()` gives
-/// the four alone.
+/// The New page's cards, in order: the suite's three, Mail's when a build
+/// registers Mail and it is on, then one per further extension kind this App
+/// registers and has on (#2253, #2328). `Extensions::default()` gives the
+/// three alone: an extension the build does not register leaves no card.
 fn new_cards(cx: &App) -> Vec<NewCardNow> {
-    new_cards_of(ext_kinds::registered(cx))
+    let kinds: Vec<&ext_kinds::Registered> = ext_kinds::registered(cx)
+        .iter()
+        .filter(|r| ext_settings::enabled(r.id.as_str(), cx))
+        .collect();
+    new_cards_of(ext_settings::enabled(ext_settings::MAIL_ID, cx), &kinds)
 }
 
-/// [`new_cards`] with `kinds` registered.
-fn new_cards_of(kinds: &[ext_kinds::Registered]) -> Vec<NewCardNow> {
+/// [`new_cards`] with Mail's card or not and `kinds` on.
+fn new_cards_of(mail: bool, kinds: &[&ext_kinds::Registered]) -> Vec<NewCardNow> {
     NEW_CARDS
         .iter()
+        .filter(|c| mail || c.kind != Kind::Look)
         .map(|c| NewCardNow {
             id: c.id.into(),
             name: c.name.into(),
@@ -19100,7 +19137,17 @@ impl Docxy {
 
     fn new(sample_fallback: bool, cx: &mut Context<Self>) -> Self {
         let root = config_root();
-        let session = startup_session(&root, std::time::SystemTime::now());
+        let mut session = startup_session(&root, std::time::SystemTime::now());
+        // The rows of extensions that are off or not registered (#2328) are
+        // held, not restored: before the restore, so Document Recovery's
+        // indices and the active tab name the tabs that are made.
+        let (kept, active, held) =
+            ext_settings::split_held(std::mem::take(&mut session.tabs), session.active, |id| {
+                ext_settings::enabled(id, cx)
+            });
+        session.tabs = kept;
+        session.active = active;
+        ext_settings::set_held(cx, held);
         set_configured_identity(&session.user_name, &session.user_initials);
         // Asked before this run writes its own marker.
         let crashed = recover::was_unclean(&root);
@@ -19115,9 +19162,6 @@ impl Docxy {
         };
         let active = session.active.min(tabs.len().saturating_sub(1));
         let mut this = Self::build(tabs, active, session.theme, session.ask_on_close, cx);
-        // A restored tab of an extension kind this build lacks (#2253) says
-        // so first; a later notice on the same tab replaces it.
-        mark_unavailable_kinds(&mut this.tabs, |id| ext_kinds::find(id, cx).is_some());
         if start_screen {
             this.show_start_screen(cx);
         }
@@ -19229,6 +19273,7 @@ impl Docxy {
             autorecover_minutes: recover::DEFAULT_MINUTES,
             keep_drafts: true,
             agent_control: true,
+            ext_setting_views: Default::default(),
             edit_opts: EditOptions::default(),
             autocorrect: Default::default(),
             user_name: String::new(),
@@ -19375,7 +19420,7 @@ impl Docxy {
             root,
             &self.tabs,
             self.active,
-            self.prefs(),
+            self.prefs(cx),
             mode,
             &windows::others_persisted(cx, self.win_id),
             windows::seq_of(cx, self.win_id),
@@ -19426,8 +19471,10 @@ impl Docxy {
         }
     }
 
-    fn prefs(&self) -> Prefs {
+    fn prefs(&self, cx: &App) -> Prefs {
         Prefs {
+            ext: ext_settings::saved(cx),
+            held: ext_settings::held(cx),
             theme: self.theme_pref,
             ask_on_close: self.ask_on_close,
             autorecover_minutes: self.autorecover_minutes,
@@ -19766,6 +19813,23 @@ impl Docxy {
         )
     }
 
+    /// Whether File draws its default page, the one with Settings (#2328):
+    /// no extension page shown, not New (the Start screen among them) or
+    /// Account, and not an Info, Export or PDF Export page that has a tab to
+    /// show (each falls back to this page without one). `backstage_view`'s
+    /// branches, as conditions: keep the two in step (a `debug_assert`
+    /// there checks it).
+    fn shows_settings_page(&self, cx: &App) -> bool {
+        let tab = self.tabs.get(self.active);
+        let export = tab.is_some_and(|t| matches!(t.kind, Kind::Docx | Kind::Pdf));
+        let info = tab.is_some_and(|t| matches!(t.surface, Surface::Doc(_)));
+        !(self.shown_ext_page(cx).is_some()
+            || self.bs_new
+            || self.bs_account
+            || (self.bs_export && export)
+            || (self.bs_info && info))
+    }
+
     /// The extension page File shows now (#1923): `bs_ext` while the active
     /// surface is the one it was chosen on and still lists it.
     fn shown_ext_page(&self, cx: &App) -> Option<ext::BackstagePage> {
@@ -19948,6 +20012,8 @@ impl Docxy {
             // Its colours too (#1870); on the first frame this tells the
             // surfaces `attach_ext_surfaces` just attached.
             self.tell_ext_theme(cx);
+            // And the extensions' settings views draw again (#2328).
+            self.notify_ext_setting_views(cx);
         }
     }
 
@@ -20391,9 +20457,11 @@ impl Docxy {
                 Surface::Doc(Editor::new(empty_doc())),
             ),
             Kind::Xlsx => new_tab("Untitled.xlsx", new_sheet_surface()),
+            // Mail and a further extension kind (#2253), by its card: only
+            // one this build registers and has on (#2328) has one.
+            Kind::Look if !ext_settings::enabled(ext_settings::MAIL_ID, cx) => return,
             Kind::Look => new_tab("Inbox", Surface::Placeholder),
-            // A further extension kind (#2253), by its card: only one this
-            // build registers has one.
+            Kind::Ext(id) if !ext_settings::enabled(id.as_str(), cx) => return,
             Kind::Ext(id) => match ext_kinds::find(id, cx) {
                 Some(r) => {
                     let title = r.title.clone();
@@ -22245,6 +22313,17 @@ impl Docxy {
                         "the File rail draws no {} (backstage open, on a tab that shows it)",
                         backstage_rail_probe(id)
                     )
+                })
+            }
+            Region::ExtEnabled(id) => {
+                lookup(&self.probes.borrow(), &ext_settings::enabled_probe(id)).ok_or_else(|| {
+                    format!("File's Settings draws no Enabled switch for {id} (backstage open, scrolled to it)")
+                })
+            }
+            Region::PluginSetting(at) => {
+                let name = format!("bs-plugset:{at}");
+                lookup(&self.probes.borrow(), &name).ok_or_else(|| {
+                    format!("File's Settings draws no {name} (backstage open, scrolled to it)")
                 })
             }
             Region::BackstageExt(id) => lookup(&self.probes.borrow(), &backstage_ext_probe(id))
@@ -47793,6 +47872,10 @@ impl Docxy {
         } else if let Some(page) = self.info_page(bg, fg, dim, cx) {
             page
         } else {
+            // The default page, its Settings with it (#2328): the case
+            // `shows_settings_page` names, which `render` makes the
+            // extensions' settings views for.
+            debug_assert!(self.shows_settings_page(cx));
             let active = self.tabs.get(self.active);
             let (cur_title, cur_path) = active
                 .map(|t| {
@@ -48229,6 +48312,12 @@ impl Docxy {
                 .child(div().text_size(px(11.)).text_color(dim).child(
                     "Lets an AI agent on this computer read and edit the open tabs through suite --mcp. Off stops the control server.",
                 ))
+                // The registered extensions' sections (#2328), after the
+                // suite's own; none for `Extensions::default()`.
+                .when_some(
+                    self.ext_settings_view(fg, dim, sidebar, &check, cx),
+                    |d, sections| d.child(sections),
+                )
                 .into_any_element()
         };
 
@@ -49004,6 +49093,11 @@ impl Render for Docxy {
         let dialog = self.dialog_overlay(pal, cx);
 
         if self.backstage {
+            // The extensions' settings views (#2328), made with the window,
+            // only when File draws its default page, the one with Settings.
+            if self.shows_settings_page(cx) {
+                self.ensure_ext_setting_views(window, cx);
+            }
             let backstage = self.backstage_view(bg, fg, dim, sidebar, cx);
             return v_flex()
                 .size_full()
@@ -55458,6 +55552,13 @@ pub fn run(extensions: ext::Extensions) {
         eprintln!("{msg}");
         crashlog::startup(&config_root(), &msg);
     }
+    // A library's settings that were not read or applied (#2328): the
+    // library loaded, with its defaults.
+    for error in &project_formats::global().settings_errors {
+        let msg = format!("docxy: plugin settings: {error}");
+        eprintln!("{msg}");
+        crashlog::startup(&config_root(), &msg);
+    }
     let (mail, other_kinds) = extensions
         .as_ref()
         .map_or((false, false), |e| (e.mail.is_some(), !e.kinds.is_empty()));
@@ -55518,6 +55619,9 @@ pub fn run(extensions: ext::Extensions) {
                 crashlog::startup(&config_root(), &msg);
             }
         }
+        // Which extensions are switched off, and the plugins' values
+        // (#2328), before the first window restores the session.
+        ext_settings::install(cx, ext_settings::saved_in(&config_root()));
         // Tab / Shift-Tab are reserved by gpui's focus system; bind them to
         // actions so the document can insert a tab / outdent instead.
         cx.bind_keys([
@@ -61081,28 +61185,12 @@ enum AttachStep {
     Kind(ext_kinds::ExtId),
 }
 
-/// Puts `<id>: not available in this build` on the status line of each
-/// restored tab of a further extension kind (#2253) that `registered` says
-/// this build has none of. `Docxy::new` runs it right after the restore,
-/// before anything else speaks: a later status (the "Plugin not loaded"
-/// notice on the active tab) replaces it there, and the placeholder body
-/// still says it.
-fn mark_unavailable_kinds(tabs: &mut [DocTab], registered: impl Fn(ext_kinds::ExtId) -> bool) {
-    for t in tabs {
-        if let Kind::Ext(id) = t.kind
-            && !registered(id)
-        {
-            t.status = ext_kinds::unavailable_status(id).into();
-        }
-    }
-}
-
 /// What attaching does for tab `t` now, `None` for nothing: only a Mail or
 /// further-kind tab still drawn as the placeholder, not failed, is asked,
 /// and not again once it refused (its status starts with the refusal's
 /// prefix). `name_of` is a registered kind's name, `None` for an id this
-/// build does not register: such a tab is never asked (its status line said
-/// so at the start, [`mark_unavailable_kinds`]).
+/// build does not register or that is switched off (#2328): such a tab is
+/// never asked.
 fn attach_step<'a>(
     t: &DocTab,
     name_of: impl Fn(ext_kinds::ExtId) -> Option<&'a str>,
@@ -61133,13 +61221,17 @@ impl Docxy {
     /// build registers (#2253) its kind's. A tab the extension refused keeps
     /// the placeholder, its reason on its status line (`Mail: `, or the
     /// kind's name), and is not asked again. A tab of a kind this build does
-    /// not register is left as it is ([`mark_unavailable_kinds`] said so at
-    /// the start). Runs on every render: a tab it has nothing to do for
-    /// costs a lookup.
+    /// not register, or of one switched off (#2328), is left as it is; Mail
+    /// off makes no Mail surface (`ext::new_mail`). Runs on every render: a
+    /// tab it has nothing to do for costs a lookup.
     fn attach_ext_surfaces(&mut self, cx: &mut Context<Self>) {
         let mut dark = None;
         for i in 0..self.tabs.len() {
-            let name_of = |id| ext_kinds::find(id, cx).map(|r| r.name.as_str());
+            let name_of = |id: ext_kinds::ExtId| {
+                ext_kinds::find(id, cx)
+                    .filter(|_| ext_settings::enabled(id.as_str(), cx))
+                    .map(|r| r.name.as_str())
+            };
             let Some(step) = attach_step(&self.tabs[i], name_of) else {
                 continue;
             };

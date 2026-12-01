@@ -1068,6 +1068,13 @@ pub enum Region {
     Pane(crate::help_tab::Pane),
     /// An extension page's File rail entry, by the page's id (#1923).
     BackstageExt(&'static str),
+    /// An extension's Enabled switch in File's Settings (#2328), by the
+    /// extension's id: `bs-ext-enabled:fixture`, `bs-ext-enabled:mail`,
+    /// `bs-ext-enabled:plugin:yppx_fixture`.
+    ExtEnabled(&'static str),
+    /// A format plugin's setting row in File's Settings (#2328):
+    /// `bs-plugset:<key>:<field>`, a number's buttons with `:down`, `:up`.
+    PluginSetting(&'static str),
     /// A suite File rail item (#2195), by its id (`bs-open`), named
     /// `bs-rail:open`.
     BackstageRailItem(&'static str),
@@ -1247,6 +1254,18 @@ pub fn parse_region(name: &str) -> Result<Region, String> {
                 .ok_or("'bs-ext' needs a File page id, e.g. bs-ext:fx.account")?;
             Ok(Region::BackstageExt(crate::plugin_ui::intern(a)))
         }
+        "bs-ext-enabled" => {
+            let a = arg
+                .filter(|a| !a.is_empty())
+                .ok_or("'bs-ext-enabled' needs an extension id, e.g. bs-ext-enabled:fixture")?;
+            Ok(Region::ExtEnabled(crate::plugin_ui::intern(a)))
+        }
+        "bs-plugset" => {
+            let a = arg.filter(|a| a.contains(':')).ok_or(
+                "'bs-plugset' needs a plugin key and a field, e.g. bs-plugset:yppx_fixture:mode",
+            )?;
+            Ok(Region::PluginSetting(crate::plugin_ui::intern(a)))
+        }
         "bs-rail" => {
             let a = arg.unwrap_or("");
             crate::backstage_rail_item_id(a)
@@ -1396,6 +1415,103 @@ pub(crate) fn launch_title(
     }
 }
 
+/// `ext-settings`'s reply (#2328).
+fn ext_settings_json(app: &crate::Docxy, cx: &App) -> Json {
+    use crate::ext_settings::{self as es, Body};
+    let saved = es::saved(cx);
+    let to_json = |v: &projcore::json::Json| Json::parse(&v.to_string()).unwrap_or(Json::Null);
+    let sections: Vec<Json> = es::rows(cx)
+        .iter()
+        .map(|row| {
+            let (kind, fields) = match &row.body {
+                Body::View(_) if row.id == es::MAIL_ID => ("mail", Vec::new()),
+                Body::View(_) => ("ext", Vec::new()),
+                Body::Plugin { key, schema, .. } => ("plugin", {
+                    let values = saved.plugin_json(key);
+                    schema
+                        .iter()
+                        .flat_map(|s| s.fields())
+                        .map(|f| {
+                            let kind = match f.kind {
+                                projcore::uiplugin::SettingsKind::Checkbox { .. } => "checkbox",
+                                projcore::uiplugin::SettingsKind::Choice { .. } => "choice",
+                                projcore::uiplugin::SettingsKind::Text { .. } => "text",
+                                projcore::uiplugin::SettingsKind::Number { .. } => "number",
+                            };
+                            let v = f.value(values.get(&f.id));
+                            Json::obj(vec![
+                                ("id", Json::Str(f.id.clone())),
+                                ("label", Json::Str(f.label.clone())),
+                                ("kind", Json::Str(kind.into())),
+                                ("value", to_json(&v)),
+                                ("shown", Json::Str(es::shown(f, &v))),
+                            ])
+                        })
+                        .collect()
+                }),
+            };
+            Json::obj(vec![
+                ("id", Json::Str(row.id.clone())),
+                ("label", Json::Str(row.label.clone())),
+                ("kind", Json::Str(kind.into())),
+                ("enabled", Json::Bool(!saved.is_off(&row.id))),
+                (
+                    "restart_needed",
+                    Json::Bool(es::restart_needed(row, &saved)),
+                ),
+                (
+                    "has_section",
+                    Json::Bool(matches!(&row.body, Body::View(Some(_)))),
+                ),
+                (
+                    "view_made",
+                    Json::Bool(app.ext_setting_views.contains_key(&row.id)),
+                ),
+                ("icon", Json::Bool(row.icon.is_some())),
+                ("fields", Json::Arr(fields)),
+            ])
+        })
+        .collect();
+    let held: Vec<Json> = es::held(cx)
+        .iter()
+        .filter_map(|t| es::row_ext_id(t).map(|id| Json::Str(id.into())))
+        .collect();
+    let fixture = app
+        .ext_setting_views
+        .get(crate::ext_fixture::KIND_ID)
+        .and_then(|v| {
+            v.clone()
+                .downcast::<crate::ext_fixture::FixtureSettings>()
+                .ok()
+        })
+        .map_or(Json::Null, |v| {
+            let f = v.read(cx);
+            Json::obj(vec![
+                ("renders", Json::Num(f.renders.get() as f64)),
+                ("sample", Json::Bool(f.sample)),
+                (
+                    "themes",
+                    Json::Arr(
+                        f.themes
+                            .iter()
+                            .map(|d| Json::Str(if *d { "dark" } else { "light" }.into()))
+                            .collect(),
+                    ),
+                ),
+            ])
+        });
+    Json::obj(vec![
+        ("count", Json::Num(sections.len() as f64)),
+        ("sections", Json::Arr(sections)),
+        (
+            "off",
+            Json::Arr(saved.off.iter().cloned().map(Json::Str).collect()),
+        ),
+        ("held", Json::Arr(held)),
+        ("fixture", fixture),
+    ])
+}
+
 /// The name a region reports itself under — [`parse_region`]'s inverse, so a
 /// reply names the same thing the request did.
 pub fn region_name(region: Region) -> String {
@@ -1445,6 +1561,8 @@ pub fn region_name(region: Region) -> String {
         Region::RibbonCmd(id) => crate::help_tab::ribbon_cmd_probe(id),
         Region::Pane(p) => crate::help_tab::pane_probe(p),
         Region::BackstageExt(id) => format!("bs-ext:{id}"),
+        Region::ExtEnabled(id) => crate::ext_settings::enabled_probe(id),
+        Region::PluginSetting(at) => format!("bs-plugset:{at}"),
         Region::BackstageRailItem(id) => crate::backstage_rail_probe(id),
         Region::BackstageContent => "backstage-content".into(),
         Region::BackstageRail => "backstage-rail".into(),
@@ -6656,6 +6774,29 @@ fn dispatch_verb(
                 ("dispatched", Json::Bool(true)),
                 ("from", Json::Str(from.into())),
             ]))
+        }
+        // File's Settings' extension sections (#2328), in order, as drawn:
+        // each one's id, label, kind (`mail`, `ext`, `plugin`), switch, the
+        // restart note, whether this window made its view, a plugin's fields
+        // and their values; the session rows held by extension id; the test
+        // extension's own section view (`fixture`). `toggle` presses a
+        // switch (`id`) and `field` a plugin field (`key`, `field`, `by`) by
+        // their click handlers; cases use real clicks.
+        "ext-settings" => {
+            match args.get_str("action").unwrap_or("read") {
+                "read" => {}
+                "toggle" => {
+                    app.refuse_under_dialog()?;
+                    app.toggle_extension(arg_str(args, "id")?, cx)?;
+                }
+                "field" => {
+                    app.refuse_under_dialog()?;
+                    let by = args.get("by").and_then(Json::as_i64).unwrap_or(0) as i32;
+                    app.plugin_field_click(arg_str(args, "key")?, arg_str(args, "field")?, by, cx)?;
+                }
+                _ => return Err("'action' must be read, toggle or field".into()),
+            }
+            Done::ok(ext_settings_json(app, cx))
         }
         // The test extension's hold (#2260): while on, its tab refuses a
         // close the user started. `{"on": bool}` sets it, no argument reads
@@ -12366,6 +12507,9 @@ mod tests {
             Region::Pane(crate::help_tab::Pane::Navigation),
             Region::Pane(crate::help_tab::Pane::OfficeClipboard),
             Region::BackstageExt("fx.account"),
+            Region::ExtEnabled("fixture"),
+            Region::ExtEnabled("plugin:yppx_fixture"),
+            Region::PluginSetting("yppx_fixture:level:up"),
             Region::BackstageRailItem("bs-open"),
             Region::BackstageRailItem("bs-export-doc"),
             Region::BackstageContent,

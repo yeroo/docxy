@@ -23,6 +23,7 @@
 //!
 //! Every variant also registers the same surface as a further tab kind,
 //! `fixture` (#2253, [`kind`]): its own File > New card, icon and accent.
+//! That kind carries a settings section (#2328, [`FixtureSettings`]).
 //!
 //! Its tab refuses a close the user started while its `hold` is on (#2260,
 //! the harness's `ext-hold`), as an extension holding unsent work would,
@@ -537,6 +538,53 @@ pub(crate) fn kind(ribbon: bool) -> ext::ExtKind {
     )
     .icon(RibbonIcon::svg(KIND_SVG.as_bytes()))
     .accent(KIND_ACCENT.0, KIND_ACCENT.1)
+    .settings(ext::SettingsSection::new(
+        "Fixture Options",
+        |_window: &mut Window, cx: &mut App| {
+            cx.new(|_| FixtureSettings {
+                sample: false,
+                renders: Cell::new(0),
+                themes: Vec::new(),
+            })
+            .into()
+        },
+    ))
+}
+
+/// The fixture kind's section in the suite's settings (#2328): a check
+/// row of its own ("Sample option", flipped by a click on it, as an
+/// extension's own setting is), counting its renders and keeping the text
+/// colour of each theme it drew in, so a case sees the suite draw it and
+/// draw it again when the theme changes (the harness's `ext-settings`).
+pub(crate) struct FixtureSettings {
+    pub(crate) sample: bool,
+    pub(crate) renders: Cell<usize>,
+    /// Whether each render saw a dark theme, deduplicated in a row.
+    pub(crate) themes: Vec<bool>,
+}
+
+impl Render for FixtureSettings {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.renders.set(self.renders.get() + 1);
+        let theme = ext::suite_theme(cx);
+        if self.themes.last() != Some(&theme.dark) {
+            self.themes.push(theme.dark);
+        }
+        div()
+            .id("fixture-settings-sample")
+            .flex()
+            .items_center()
+            .gap_2()
+            .py_1()
+            .cursor_pointer()
+            .text_color(theme.text)
+            .child(if self.sample { "[x]" } else { "[ ]" })
+            .child("Sample option")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.sample = !this.sample;
+                cx.notify();
+            }))
+    }
 }
 
 /// The fixture's Mail factory; with `ribbon` its surface describes

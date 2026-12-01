@@ -61,7 +61,8 @@
 //!   12 pt bars, roll-up on, round bars off, splits and drawings off and the
 //!   date format `1/28`; a second press, seeing a bar height in the view,
 //!   clears it with null).
-//!   and `fixture.font` (#1669: the Fixture group's launcher; a status only).
+//!   and `fixture.font` (#1669: the Fixture group's launcher; a status only,
+//!   which adds the settings applied when they are not the defaults, #2328).
 //!   and `fixture.richnote` (#1801, no control: a host runs it by id): the
 //!   first selected task's notes back through `task.set rich_notes`, bold
 //!   from the plan's plain notes, or with an italic bullet added to the
@@ -591,7 +592,14 @@ pub unsafe extern "C" fn yppx_ui_command(input: *const u8, len: usize, out: *mut
             None => r#"{"ops":[],"status":"Fixture: select a task first"}"#.to_string(),
         },
         // The Fixture group's dialog launcher (#1669).
-        "fixture.font" => r#"{"ops":[],"status":"Fixture: font launcher"}"#.to_string(),
+        // With settings other than the defaults applied (#2328), it says them.
+        "fixture.font" => match crate::settings::changed() {
+            None => r#"{"ops":[],"status":"Fixture: font launcher"}"#.to_string(),
+            Some(applied) => format!(
+                r#"{{"ops":[],"status":{}}}"#,
+                quote(&format!("Fixture: font launcher; settings {applied}"))
+            ),
+        },
         "fixture.hello" => match (req.get("button").and_then(Json::str), req.get("values")) {
             // Bump (#1610): one op on the first selected task, the dialog
             // kept open.

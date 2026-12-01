@@ -16,7 +16,10 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing Project file rea
   `$YPPX_PLUGIN_DIR` (`yppxy/src/formats.rs`). The suite loads them into one
   process-wide registry (`suite/docxy/src/project_formats.rs`, `global()`,
   first asked in `main`) from `<config root>/docxy/plugins` (`DOCXY_CONFIG_DIR`
-  when set), then `$YPPX_PLUGIN_DIR`. That registry decides `is_project_path`,
+  when set), then `$YPPX_PLUGIN_DIR`. Of two libraries with the same file
+  name (in any case), only the later directory's loads, falling back to the
+  earlier one when the later does not load (#2328, one library per plugin
+  key: `load_plugins_with`). That registry decides `is_project_path`,
   the Open dialog's lists (`open_extensions()`), every read and write, the
   Save As dialog's types (`save_types(path)`, the proposed type first, then
   registry order), the harness's `save-as` and `save-types`, and control

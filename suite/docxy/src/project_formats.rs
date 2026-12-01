@@ -16,7 +16,9 @@
 
 use ctlcore::json::Json;
 use projcore::Project;
-use projcore::formats::plugin::{Host, Loaded, PluginInfo, UiPlugin, load_plugins_for};
+use projcore::formats::plugin::{
+    Host, Loaded, PluginInfo, PluginSettings, UiPlugin, load_plugins_with,
+};
 use projcore::formats::{NATIVE_EXTENSIONS, ProjectFormat, Registry, extension};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -39,6 +41,12 @@ pub(crate) struct Formats {
     pub skipped: Vec<(PathBuf, String)>,
     /// The UI plugins (#1532), in load order.
     pub ui: Vec<Arc<UiPlugin>>,
+    /// The libraries with settings (#2328), switched off or not.
+    pub settings: Vec<Arc<PluginSettings>>,
+    /// Why a library's settings were not read at load (`<path>: <why>`, from
+    /// the loader) or not applied (`<file name>: not applied: <why>`); the
+    /// library loaded either way.
+    pub settings_errors: Vec<String>,
     /// Whether mppread's import still reads `.mpp` (no plugin took it), so
     /// an MPP12 file's status can say what that import keeps.
     builtin_mpp: bool,
@@ -79,19 +87,26 @@ pub(crate) fn global() -> &'static Formats {
     }
     static GLOBAL: OnceLock<Formats> = OnceLock::new();
     GLOBAL.get_or_init(|| {
-        let dirs = if cfg!(test) {
-            Vec::new()
+        let (dirs, saved) = if cfg!(test) {
+            (Vec::new(), Default::default())
         } else {
-            plugin_dirs(&crate::config_root(), std::env::var_os(PLUGIN_DIR_ENV))
+            let root = crate::config_root();
+            let saved = crate::ext_settings::saved_in(&root);
+            (plugin_dirs(&root, std::env::var_os(PLUGIN_DIR_ENV)), saved)
         };
-        let loaded = load_plugins_for(
+        // A library switched off in Settings (#2328) loads with its schema
+        // but registers nothing.
+        let loaded = load_plugins_with(
             &dirs,
             Some(Host {
                 name: HOST_NAME,
                 version: env!("CARGO_PKG_VERSION"),
             }),
+            &|key| saved.is_off(&crate::ext_settings::plugin_id(key)),
         );
-        Formats::from_loaded(loaded)
+        let mut formats = Formats::from_loaded(loaded);
+        formats.apply_saved(&saved);
+        formats
     })
 }
 
@@ -121,6 +136,10 @@ pub(crate) fn plugins_json(formats: &Formats) -> Json {
                                 Json::Arr(p.formats.iter().cloned().map(Json::Str).collect()),
                             ),
                             ("ui", Json::Bool(p.ui)),
+                            // Switched off in Settings (#2328): loaded,
+                            // nothing registered.
+                            ("enabled", Json::Bool(p.enabled)),
+                            ("settings", Json::Bool(p.settings.is_some())),
                             (
                                 "built_against",
                                 p.target
@@ -207,7 +226,26 @@ impl Formats {
             plugins: loaded.plugins,
             skipped: loaded.skipped,
             ui: loaded.ui,
+            settings: loaded.settings,
+            settings_errors: loaded.settings_errors,
             ..Formats::new(loaded.formats, loaded.errors)
+        }
+    }
+
+    /// Hands each library that loaded on its settings (#2328): the saved
+    /// values over the schema's defaults, before any tab reads a plan. A
+    /// refusal is noted in [`Self::settings_errors`].
+    pub fn apply_saved(&mut self, saved: &crate::ext_settings::Saved) {
+        for s in &self.settings {
+            let on = self.plugins.iter().any(|p| p.key == s.key() && p.enabled);
+            if !on {
+                continue;
+            }
+            let values = crate::ext_settings::plugin_values(saved, s.key(), s.schema());
+            if let Err(why) = s.apply(&values) {
+                self.settings_errors
+                    .push(format!("{}: not applied: {why}", s.name()));
+            }
         }
     }
 
@@ -232,6 +270,8 @@ impl Formats {
             plugins: Vec::new(),
             skipped: Vec::new(),
             ui: Vec::new(),
+            settings: Vec::new(),
+            settings_errors: Vec::new(),
             builtin_mpp,
         }
     }

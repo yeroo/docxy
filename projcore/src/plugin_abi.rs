@@ -109,6 +109,37 @@
 //! `formatting_out` that is not UTF-8 or does not parse fails the read. Both
 //! buffers are freed whatever the return code. Without the symbols nothing
 //! changes: the formatting is not passed and a read returns none.
+//!
+//! ## Settings (optional symbols, #2328)
+//!
+//! A library may describe settings the suite draws for it in its Settings,
+//! under the Enabled switch every library gets:
+//!
+//! ```c
+//! int32_t yppx_settings_schema(YppxBuf* out);                       // the settings JSON
+//! int32_t yppx_settings_apply (const uint8_t* values, size_t len);  // {"<field id>": value, ...}
+//! ```
+//!
+//! Both or neither, an addition to ABI 1 as the `_ex` symbols are. They are
+//! looked up only by a host that names itself and only behind a version
+//! target, as the UI symbols are. `yppx_settings_schema` fills `out` with
+//! the [settings JSON](crate::uiplugin::SettingsSchema): sections of
+//! checkbox, choice, text and number fields, each with an id, a label and a
+//! default. The host saves the values under the library's key (its file
+//! name lower-cased, without the library extension) and calls
+//! `yppx_settings_apply` with every field's value, a saved one where it is
+//! valid and the default otherwise, as one JSON object (UTF-8, not
+//! NUL-terminated): once at load, before any read or write, and again
+//! whenever the user changes one. A non-zero return is said with
+//! `yppx_plugin_last_error`'s message; the values stay saved.
+//!
+//! A host may never call `yppx_settings_apply`: yppxy draws no settings, a
+//! library the user switched off is loaded but neither registered nor
+//! applied, and a host that gives no name looks neither symbol up. The
+//! library must work on its schema's defaults until it is called. Only one
+//! symbol of the two, or a schema that does not parse, costs the library
+//! its settings, never its formats: the host says why and gives the
+//! library the Enabled switch alone, as it does a library without them.
 
 use crate::json::{Json, quote};
 use std::os::raw::c_char;
@@ -150,6 +181,13 @@ pub const UI_ABI_VERSION: u32 = 1;
 pub const SYMBOL_READ_EX: &str = "yppx_plugin_read_ex";
 /// `int32_t yppx_plugin_write_ex(...)`: optional, see [`WriteExFn`].
 pub const SYMBOL_WRITE_EX: &str = "yppx_plugin_write_ex";
+
+/// `int32_t yppx_settings_schema(YppxBuf* out)`: optional, see [`FormatsFn`]
+/// (same shape) and the module's "Settings".
+pub const SYMBOL_SETTINGS_SCHEMA: &str = "yppx_settings_schema";
+/// `int32_t yppx_settings_apply(const uint8_t*, size_t)`: optional, see
+/// [`SettingsApplyFn`].
+pub const SYMBOL_SETTINGS_APPLY: &str = "yppx_settings_apply";
 
 /// `int32_t yppx_plugin_target(YppxBuf* out)`: see [`TargetFn`].
 pub const SYMBOL_TARGET: &str = "yppx_plugin_target";
@@ -290,6 +328,10 @@ pub type TargetFn = unsafe extern "C" fn(out: *mut YppxBuf) -> i32;
 /// `int32_t yppx_ui_state/command/overlay(const uint8_t* input, size_t len,
 /// YppxBuf* out)`: a JSON request in, a JSON reply out.
 pub type UiCallFn = unsafe extern "C" fn(input: *const u8, len: usize, out: *mut YppxBuf) -> i32;
+
+/// `int32_t yppx_settings_apply(const uint8_t* values, size_t len)`: every
+/// setting's value as one JSON object (#2328).
+pub type SettingsApplyFn = unsafe extern "C" fn(values: *const u8, len: usize) -> i32;
 
 /// One entry of the formats JSON: a file type the plugin reads and/or writes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

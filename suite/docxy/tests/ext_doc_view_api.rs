@@ -170,7 +170,17 @@ fn extensions() -> Extensions {
         .icon(ext::RibbonIcon::svg(
             &b"<svg xmlns='http://www.w3.org/2000/svg'/>"[..],
         ))
-        .accent(0x6B3FA0, 0x7A4BB0);
+        .accent(0x6B3FA0, 0x7A4BB0)
+        // Its section in the suite's settings (#2328): a view of its own,
+        // drawn in the suite's text colour, under the suite's Enabled switch.
+        .settings(
+            ext::SettingsSection::new("Notes", |_window: &mut Window, cx: &mut App| {
+                cx.new(|_| NotesSettings).into()
+            })
+            .icon(ext::RibbonIcon::svg(
+                &b"<svg xmlns='http://www.w3.org/2000/svg'/>"[..],
+            )),
+        );
     // A control namespace (#2327), built as an extension crate builds one,
     // its tab kind answering it.
     let empty = || {
@@ -187,11 +197,37 @@ fn extensions() -> Extensions {
         ],
     )
     .kinds(["notes"])
-    .app(|_verb, _args, _window, _cx| ext::ControlAnswer::Ready(Ok(ext::Json::Null)));
+    // A verb of an extension the user switched off answers nothing (#2328).
+    .app(|_verb, _args, _window, cx| {
+        if !ext::enabled("notes", cx) {
+            return ext::ControlAnswer::Ready(Err("Notes is turned off".into()));
+        }
+        ext::ControlAnswer::Ready(Ok(ext::Json::Null))
+    });
     Extensions {
         mail: Some(factory),
+        mail_settings: Some(ext::SettingsSection::new(
+            "Mail",
+            |_window: &mut Window, cx: &mut App| cx.new(|_| NotesSettings).into(),
+        )),
         kinds: vec![notes],
         control: vec![notes_control],
+    }
+}
+
+/// An extension's settings view (#2328): any gpui view.
+struct NotesSettings;
+
+impl gpui::Render for NotesSettings {
+    fn render(
+        &mut self,
+        _window: &mut Window,
+        cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{ParentElement as _, Styled as _};
+        gpui::div()
+            .text_color(ext::suite_theme(cx).text)
+            .child("Sign in automatically")
     }
 }
 

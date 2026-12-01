@@ -314,6 +314,11 @@ fn apply_dialog(
         DialogOwner::DocumentRecovery => Err("document recovery applies through the app".into()),
         // Handled in `Docxy::about_click`, before this: it only copies or closes.
         DialogOwner::About => Err("the About dialog only copies or closes".into()),
+        // Handled in `Docxy::ext_off_click` and `plugin_setting_click`,
+        // before this: extension settings are the app's (#2328).
+        DialogOwner::ExtOff { .. } | DialogOwner::PluginSetting { .. } => {
+            Err("an extension setting is the app's".into())
+        }
         #[cfg(test)]
         DialogOwner::Test | DialogOwner::TestChild => Ok(false),
     }
@@ -351,6 +356,8 @@ pub(crate) fn presses_through_app(owner: &DialogOwner) -> bool {
         || matches!(
             owner,
             DialogOwner::UserName
+                | DialogOwner::ExtOff { .. }
+                | DialogOwner::PluginSetting { .. }
                 | DialogOwner::DocumentRecovery
                 | DialogOwner::About
                 | DialogOwner::SaveOnClose { .. }
@@ -770,6 +777,13 @@ impl Docxy {
     ) -> Result<(), String> {
         // The user name is the app's setting, not the tab's (#620).
         if let Some(done) = self.user_name_click(button, cx) {
+            return done;
+        }
+        // So are the extensions' settings (#2328).
+        if let Some(done) = self.ext_off_click(button, window, cx) {
+            return done;
+        }
+        if let Some(done) = self.plugin_setting_click(button, cx) {
             return done;
         }
         // Task Information's Help (#1536) opens its page in a Help tab when

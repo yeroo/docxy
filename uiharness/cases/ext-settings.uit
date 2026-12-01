@@ -1,0 +1,261 @@
+# Extension settings (#2328). The script's `ext fixture` line has this
+# instance draw Mail tabs with the suite's test extension and register it as
+# the further tab kind `fixture` too, whose `ExtKind::settings` is a section
+# titled "Fixture Options" (a view of its own that counts its renders and
+# keeps the theme it drew in). File's Settings shows, after the suite's own
+# rows, one section per registered extension in registration order: Mail
+# (no section of its own: the switch alone, titled Mail), then Fixture.
+# Each has an Enabled switch (`bs-ext-enabled:<id>`), saved in the session.
+# `ext-settings` reads the sections, the switches and the fixture's view.
+# Off, an extension has no File > New card and no new tab; with tabs of it
+# open, turning it off asks, then asks each tab whether it may close
+# (`ext-hold` makes the fixture's refuse; a dialog open over one refuses too)
+# and closes them all, or none. The
+# switch surviving a restart, and a session's tabs of an extension that is
+# off or not registered held and restored, are
+# `uiharness/tests/ext_settings_restart.rs` and the `ext_settings` unit
+# tests; with no extension (`start-screen.uit`) Settings has no section.
+# The instance starts with one document tab (the first test also opens
+# basic.docx and closes it); each test leaves only that one, both on.
+ext fixture
+
+test issue 2328 Settings lists Mail then the fixture after the suite's rows, its view drawn
+  open copy:../fixtures/basic.docx
+  call tab-list {}
+  assert reply.count is 2
+  call real-key {"key":"ctrl+w"}
+  call theme-set {"theme":"light"}
+  call backstage {"action":"open"}
+  call pointer-wheel {"region":"backstage-content","dy":-6000}
+  shot window
+  call ext-settings {}
+  assert reply.count is 2
+  assert reply.sections.0.id is mail
+  assert reply.sections.0.label is Mail
+  assert reply.sections.0.kind is mail
+  assert reply.sections.0.enabled is true
+  assert reply.sections.0.has_section is false
+  assert reply.sections.1.id is fixture
+  assert reply.sections.1.label is Fixture Options
+  assert reply.sections.1.kind is ext
+  assert reply.sections.1.enabled is true
+  assert reply.sections.1.has_section is true
+  assert reply.sections.1.view_made is true
+  assert reply.sections.1.restart_needed is false
+  assert reply.off is []
+  assert reply.fixture.sample is false
+  assert reply.fixture.themes.-1 is light
+  # A theme switch draws the section's view again, in the new theme.
+  call theme-set {"theme":"dark"}
+  shot window
+  call ext-settings {}
+  assert reply.fixture.themes.-1 is dark
+  call theme-set {"theme":"light"}
+  shot window
+  call ext-settings {}
+  assert reply.fixture.themes.-1 is light
+  call backstage {"action":"close"}
+
+test issue 2328 the fixture switched off with no tab open loses its card at once and gets it back
+  call backstage {"action":"open"}
+  call pointer-wheel {"region":"backstage-content","dy":-6000}
+  shot window
+  call pointer-click {"region":"bs-ext-enabled:fixture"}
+  call ext-settings {}
+  assert reply.sections.1.enabled is false
+  assert reply.off.0 is fixture
+  # Its section stays, so it can be turned on again.
+  assert reply.count is 2
+  call backstage-page {"page":"new"}
+  call backstage {"action":"read"}
+  assert reply.cards.-1.id is new-mail-card
+  call-error new-card {"card":"new-ext-card:fixture"} => no New card 'new-ext-card:fixture'
+  call backstage-page {"page":"open"}
+  call pointer-wheel {"region":"backstage-content","dy":-6000}
+  shot window
+  call pointer-click {"region":"bs-ext-enabled:fixture"}
+  call ext-settings {}
+  assert reply.sections.1.enabled is true
+  assert reply.off is []
+  call backstage-page {"page":"new"}
+  call backstage {"action":"read"}
+  assert reply.cards.-1.id is new-ext-card:fixture
+  call backstage {"action":"close"}
+
+test issue 2328 Mail switched off loses its card and makes no Mail tab
+  call backstage {"action":"open"}
+  call pointer-wheel {"region":"backstage-content","dy":-6000}
+  shot window
+  call pointer-click {"region":"bs-ext-enabled:mail"}
+  call ext-settings {}
+  assert reply.sections.0.enabled is false
+  call backstage-page {"page":"new"}
+  call backstage {"action":"read"}
+  assert reply.cards.3.id is new-ext-card:fixture
+  call-error new-card {"card":"new-mail-card"} => no New card 'new-mail-card'
+  call tab-list {}
+  assert reply.count is 1
+  call backstage-page {"page":"open"}
+  call pointer-wheel {"region":"backstage-content","dy":-6000}
+  shot window
+  call pointer-click {"region":"bs-ext-enabled:mail"}
+  call ext-settings {}
+  assert reply.sections.0.enabled is true
+  call backstage-page {"page":"new"}
+  call backstage {"action":"read"}
+  assert reply.cards.3.id is new-mail-card
+  call backstage {"action":"close"}
+
+test issue 2328 turning the fixture off with its tab open asks, a refusal changes nothing, OK closes it
+  call backstage {"action":"open"}
+  call backstage-page {"page":"new"}
+  call new-card {"card":"new-ext-card:fixture"}
+  shot window
+  call tab-list {}
+  assert reply.count is 2
+  assert reply.tabs.1.kind is fixture
+  call backstage {"action":"open"}
+  call pointer-wheel {"region":"backstage-content","dy":-6000}
+  shot window
+  call pointer-click {"region":"bs-ext-enabled:fixture"}
+  call dialog-read {}
+  assert reply.title is Turn off
+  assert reply.text is "Turn off Fixture Options? Its open tab will close."
+  # Cancel changes nothing.
+  call dialog-click {"button":"Cancel"}
+  call ext-settings {}
+  assert reply.sections.1.enabled is true
+  call tab-list {}
+  assert reply.count is 2
+  # The tab refuses: it stays, in front, File closed, the switch on.
+  call backstage {"action":"close"}
+  call ext-hold {"on":true}
+  call backstage {"action":"open"}
+  call pointer-wheel {"region":"backstage-content","dy":-6000}
+  shot window
+  call pointer-click {"region":"bs-ext-enabled:fixture"}
+  call dialog-click {"button":"OK"}
+  call backstage {"action":"read"}
+  assert reply.open is false
+  call tab-list {}
+  assert reply.count is 2
+  assert reply.active is 1
+  call ext-hold {}
+  assert reply.may_close_calls is 1
+  call ext-settings {}
+  assert reply.sections.1.enabled is true
+  # Cleared, OK closes it and switches the fixture off.
+  call ext-hold {"on":false}
+  call backstage {"action":"open"}
+  call pointer-wheel {"region":"backstage-content","dy":-6000}
+  shot window
+  call pointer-click {"region":"bs-ext-enabled:fixture"}
+  call dialog-click {"button":"OK"}
+  call tab-list {}
+  assert reply.count is 1
+  assert reply.tabs.0.kind is docx
+  call ext-settings {}
+  assert reply.sections.1.enabled is false
+  assert reply.held is []
+  # On again: its card is back.
+  call ext-settings {"action":"toggle","id":"fixture"}
+  assert reply.sections.1.enabled is true
+  call backstage-page {"page":"new"}
+  call backstage {"action":"read"}
+  assert reply.cards.-1.id is new-ext-card:fixture
+  call backstage {"action":"close"}
+
+test issue 2328 turning Mail off asks every window's Mail tab first and closes them all or none
+  call backstage {"action":"open"}
+  call backstage-page {"page":"new"}
+  call new-card {"card":"new-mail-card"}
+  shot window
+  call window-new {"tab":1}
+  assert windows is 2
+  assert window is 2
+  # Window 2's Mail tab refuses; window 1 gets a Mail tab of its own.
+  call ext-hold {"on":true}
+  call window-select {"window":1}
+  assert window is 1
+  call backstage {"action":"open"}
+  call backstage-page {"page":"new"}
+  call new-card {"card":"new-mail-card"}
+  call tab-list {}
+  assert reply.count is 2
+  # No shot from here: window 2 lies over this one, so the switch is
+  # pressed through its click handler. Each verb draws a frame.
+  call backstage {"action":"open"}
+  call ext-settings {"action":"toggle","id":"mail"}
+  call dialog-read {}
+  assert reply.text is "Turn off Mail? Its 2 open tabs will close."
+  call dialog-click {"button":"OK"}
+  # Window 2's tab refused: nothing closed anywhere, Mail still on.
+  call ext-settings {}
+  assert reply.sections.0.enabled is true
+  call tab-list {}
+  assert reply.count is 2
+  assert windows is 2
+  call window-select {"window":2}
+  call ext-hold {}
+  assert reply.may_close_calls is 1
+  call ext-hold {"on":false}
+  call window-select {"window":1}
+  call backstage {"action":"open"}
+  call ext-settings {"action":"toggle","id":"mail"}
+  call dialog-click {"button":"OK"}
+  call tab-list {}
+  assert reply.count is 1
+  assert reply.tabs.0.kind is docx
+  call ext-settings {}
+  assert reply.sections.0.enabled is false
+  call window-select {"window":2}
+  call tab-list {}
+  assert reply.count is 0
+  call close-window {}
+  assert windows is 1
+  call ext-settings {"action":"toggle","id":"mail"}
+  assert reply.sections.0.enabled is true
+  call backstage {"action":"close"}
+
+test issue 2328 a tab of the extension with a dialog open stops turning it off
+  call backstage {"action":"open"}
+  call backstage-page {"page":"new"}
+  call new-card {"card":"new-ext-card:fixture"}
+  shot window
+  call window-new {"tab":1}
+  assert windows is 2
+  # Window ids are not reused: the case before had window 2.
+  assert window is 3
+  # A dialog over window 2's Fixture tab, as its close would refuse.
+  call user-name {}
+  call window-select {"window":1}
+  call backstage {"action":"open"}
+  call ext-settings {"action":"toggle","id":"fixture"}
+  call dialog-read {}
+  assert reply.text is "Turn off Fixture Options? Its open tab will close."
+  call dialog-click {"button":"OK"}
+  # Nothing closed, the switch still on.
+  call ext-settings {}
+  assert reply.sections.1.enabled is true
+  call window-select {"window":3}
+  call tab-list {}
+  assert reply.count is 1
+  assert reply.tabs.0.kind is fixture
+  call dialog-read {}
+  assert reply.title is User name
+  call dialog-click {"button":"Cancel"}
+  # Answered, the same OK closes it.
+  call window-select {"window":1}
+  call backstage {"action":"open"}
+  call ext-settings {"action":"toggle","id":"fixture"}
+  call dialog-click {"button":"OK"}
+  call ext-settings {}
+  assert reply.sections.1.enabled is false
+  call window-select {"window":3}
+  call tab-list {}
+  assert reply.count is 0
+  call close-window {}
+  assert windows is 1
+  call ext-settings {"action":"toggle","id":"fixture"}
+  assert reply.sections.1.enabled is true
+  call backstage {"action":"close"}

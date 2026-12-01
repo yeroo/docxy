@@ -133,6 +133,36 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the `yppx_*` UI 
   `uiharness/cases/project-plugin-ui.uit` drives
   the fixture through all of it; nothing changes without a UI plugin.
 
+## Settings symbols (#2328)
+
+- Two optional symbols, both or neither, an addition to ABI 1:
+  `yppx_settings_schema(YppxBuf*)` (the schema JSON) and
+  `yppx_settings_apply(const uint8_t*, size_t)` (every value as one JSON
+  object). They are looked up only behind a version target for a named
+  host, as the UI symbols are. One without the other, or a schema that does
+  not parse, costs the settings, never the formats
+  (`Loaded::settings_errors`).
+- `projcore::uiplugin::SettingsSchema` is parsed strictly, unlike the
+  manifest: `{"label", "sections": [{"title", "fields": [{"id", "label",
+  "kind": checkbox|choice|text|number, "default", "choices":
+  [{"id","label"}], "min", "max", "step"}]}]}`. `values(saved)` overlays
+  valid saved values on the defaults (a wrong type, an unknown choice or a
+  number out of range falls back).
+- `formats::plugin::PluginSettings` (`Loaded::settings`, in load order,
+  switched off or not): `key`, `schema`, and `apply` under the library's
+  lock, so it never runs inside a read or a write. `PluginInfo` gained
+  `key`, `settings` and `enabled`; `load_plugins_with(dirs, host, off)`
+  leaves a library that `off` names loaded but unregistered.
+- A host may never call apply (yppxy, a library switched off, no host
+  name): the library works on its defaults until it is called. The suite
+  applies at load and on each change (`docs/claude/suite-extensions.md`,
+  #2328).
+- The fixture (`plugin_fixture/src/settings.rs`) has one field of each kind.
+  The Fixture group's launcher (`fixture.font`) adds the applied values to
+  its status when they are not the defaults; a prefix of `fail` is refused.
+  The test is `projcore/tests/plugins.rs`
+  `the_fixture_has_settings_and_may_be_switched_off`.
+
 ## Dialog values that follow (#1670)
 
 - A state reply may name editable dialog controls in `"follow": [names]`

@@ -8,7 +8,7 @@ mod fixture_plugin;
 
 use projcore::formats::Registry;
 use projcore::formats::plugin::{
-    Host, load_plugin, load_plugins, load_plugins_for, load_plugins_with_errors,
+    Host, load_plugin, load_plugins, load_plugins_for, load_plugins_with, load_plugins_with_errors,
 };
 use projcore::json::Json;
 use projcore::mspdi::{read_mspdi, write_mspdi};
@@ -1191,4 +1191,158 @@ fn the_version_target_gates_the_library() {
     assert!(!nameless.plugins[0].ui);
     assert!(nameless.plugins[0].target.is_some());
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The fixture's settings (#2328): read for a named host behind its target,
+/// applied with the values given, a refusal said; a library switched off
+/// keeps its settings but registers no format and no UI; a nameless host
+/// looks no settings up.
+#[test]
+fn the_fixture_has_settings_and_may_be_switched_off() {
+    use projcore::uiplugin::SettingsKind;
+    let dir = fixture_plugin::plugin_dir("projcore-plugin-settings");
+    let host = Host {
+        name: "suite",
+        version: "0.1.0",
+    };
+    let loaded = load_plugins_for(std::slice::from_ref(&dir), Some(host));
+    assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+    assert!(
+        loaded.settings_errors.is_empty(),
+        "{:?}",
+        loaded.settings_errors
+    );
+    let info = &loaded.plugins[0];
+    assert_eq!(info.key, "yppx_fixture");
+    assert!(info.enabled);
+    let schema = info.settings.as_ref().unwrap();
+    assert_eq!(schema.label, "Fixture Plugin");
+    let ids: Vec<&str> = schema.fields().map(|f| f.id.as_str()).collect();
+    assert_eq!(ids, ["verbose", "mode", "prefix", "level"]);
+    assert!(matches!(
+        schema.field("level").unwrap().kind,
+        SettingsKind::Number { default: 3.0, .. }
+    ));
+    assert_eq!(loaded.settings.len(), 1);
+    let settings = &loaded.settings[0];
+    assert_eq!(settings.key(), "yppx_fixture");
+    assert_eq!(settings.schema(), schema);
+
+    // The launcher's status says the applied values once they are not the
+    // defaults.
+    let font = || {
+        loaded.ui[0]
+            .command(&Command {
+                id: "fixture.font".into(),
+                plan: String::new(),
+                selection: Selection {
+                    uids: Vec::new(),
+                    cols: Vec::new(),
+                },
+                view: Json::Obj(Vec::new()),
+                values: None,
+                button: None,
+                edit: None,
+            })
+            .unwrap()
+            .unwrap()
+            .status
+            .unwrap()
+    };
+    assert_eq!(font(), "Fixture: font launcher");
+    settings.apply(&schema.values(&Json::Null)).unwrap();
+    assert_eq!(font(), "Fixture: font launcher");
+    let saved = Json::parse(r#"{"mode":"thorough","level":7}"#).unwrap();
+    settings.apply(&schema.values(&saved)).unwrap();
+    assert_eq!(
+        font(),
+        r#"Fixture: font launcher; settings {"verbose":false,"mode":"thorough","prefix":"","level":7}"#
+    );
+    let refused = Json::parse(r#"{"prefix":"fail"}"#).unwrap();
+    let e = settings.apply(&schema.values(&refused)).unwrap_err();
+    assert_eq!(
+        e, "the prefix 'fail' is refused",
+        "the plugin's message alone"
+    );
+    assert!(
+        font().contains(r#""level":7"#),
+        "a refusal keeps the last values"
+    );
+
+    // Switched off: loaded, its schema read, nothing registered.
+    let off = load_plugins_with(std::slice::from_ref(&dir), Some(host), &|key| {
+        key == "yppx_fixture"
+    });
+    assert!(off.errors.is_empty(), "{:?}", off.errors);
+    assert!(off.formats.is_empty() && off.ui.is_empty());
+    assert_eq!(off.plugins.len(), 1);
+    assert!(!off.plugins[0].enabled);
+    assert_eq!(off.plugins[0].formats, ["fakeproj"]);
+    assert!(off.plugins[0].settings.is_some());
+    assert_eq!(off.settings.len(), 1);
+    let other = load_plugins_with(std::slice::from_ref(&dir), Some(host), &|key| {
+        key == "other"
+    });
+    assert_eq!(other.formats.len(), 1);
+    assert!(other.plugins[0].enabled);
+
+    // A host with no name looks no settings symbol up.
+    let nameless = load_plugins_for(std::slice::from_ref(&dir), None);
+    assert!(nameless.plugins[0].settings.is_none());
+    assert!(nameless.settings.is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// One library per key (#2328): the fixture in two directories loads once,
+/// from the later one; the earlier is skipped, said only in `skipped`
+/// (shadowing is the directories' precedence, no error).
+#[test]
+fn a_library_shadowed_by_a_later_one_of_its_key_is_skipped() {
+    let first = fixture_plugin::plugin_dir("projcore-plugin-key-a");
+    let second = fixture_plugin::plugin_dir("projcore-plugin-key-b");
+    let loaded = load_plugins_for(&[first.clone(), second.clone()], None);
+    assert_eq!(loaded.plugins.len(), 1);
+    assert!(
+        loaded.plugins[0].path.starts_with(&second),
+        "{:?}",
+        loaded.plugins[0].path
+    );
+    assert_eq!(loaded.formats.len(), 1);
+    assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+    assert_eq!(loaded.skipped.len(), 1);
+    assert!(loaded.skipped[0].0.starts_with(&first));
+    assert!(
+        loaded.skipped[0].1.contains("same key (yppx_fixture)"),
+        "{}",
+        loaded.skipped[0].1
+    );
+    let _ = std::fs::remove_dir_all(first);
+    let _ = std::fs::remove_dir_all(second);
+}
+
+/// A later copy that does not load leaves the earlier one loaded (#2328):
+/// the broken one is said among the errors, as any library that fails is.
+#[test]
+fn a_later_copy_that_does_not_load_falls_back_to_the_earlier() {
+    let first = fixture_plugin::plugin_dir("projcore-plugin-fallback-a");
+    let second =
+        std::env::temp_dir().join(format!("projcore-plugin-fallback-b-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&second);
+    std::fs::create_dir_all(&second).unwrap();
+    let broken = second.join(format!("yppx_fixture{}", std::env::consts::DLL_SUFFIX));
+    std::fs::write(&broken, b"not a library").unwrap();
+    let loaded = load_plugins_for(&[first.clone(), second.clone()], None);
+    assert_eq!(loaded.plugins.len(), 1);
+    assert!(loaded.plugins[0].path.starts_with(&first));
+    assert_eq!(loaded.formats.len(), 1);
+    assert_eq!(loaded.errors.len(), 1, "{:?}", loaded.errors);
+    assert!(
+        loaded.errors[0].starts_with(&broken.display().to_string()),
+        "{}",
+        loaded.errors[0]
+    );
+    assert_eq!(loaded.skipped.len(), 1);
+    assert_eq!(loaded.skipped[0].0, broken);
+    let _ = std::fs::remove_dir_all(first);
+    let _ = std::fs::remove_dir_all(second);
 }

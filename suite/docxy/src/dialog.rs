@@ -141,6 +141,18 @@ pub(crate) enum DialogOwner {
     /// File > Account's About docxy suite (#1023): the build's rows, Copy and
     /// Close. Its presses are the app's (`Docxy::about_click`), before the tab's.
     About,
+    /// Settings' turn-off question for extension `id` with tabs open
+    /// (#2328): OK asks each tab and closes them all, or none. The app's
+    /// (`Docxy::ext_off_click`).
+    ExtOff {
+        id: &'static str,
+    },
+    /// A format plugin's text setting (#2328): plugin `key`'s field
+    /// `field`. The app's (`Docxy::plugin_setting_click`).
+    PluginSetting {
+        key: &'static str,
+        field: &'static str,
+    },
     /// Excel's Subtotal dialog (#693) over the region `(r1, c1, r2, c2)` of
     /// `sheet`: its column choices start at `c1` (at most 64 of them), and
     /// `c2` ends the region, so total rows are found only in `c1..=c2`;

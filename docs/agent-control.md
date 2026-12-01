@@ -1361,8 +1361,10 @@ else `$XDG_CONFIG_HOME/yppxy/plugins` or `~/.config/yppxy/plugins`: the
 directory beside `ctl/`) and then from `$YPPX_PLUGIN_DIR` when set. The
 desktop suite loads them for its Project tabs from `<config>/docxy/plugins`
 (beside its `session.json`, under `DOCXY_CONFIG_DIR` when that is set) and
-then `$YPPX_PLUGIN_DIR`. No plugin ships with docxy, and with none every verb
-behaves as described above.
+then `$YPPX_PLUGIN_DIR`. Of two libraries with the same file name (in any
+case), only the later directory's loads, or the earlier one when the later
+does not load. No plugin ships with docxy, and with none every verb behaves
+as described above.
 
 - `proj.save {"path"}` (and `yppxy_save`) accepts any extension a loaded
   plugin writes, besides `.yppx`/`.xml`; an unwritable extension is refused
