@@ -62,6 +62,11 @@ impl OwnedDialog for rfd::MessageDialog {
     }
 }
 
+/// What a control verb says while a native dialog (a Save As picker) is up
+/// on the Deferred route (#2327): the person's answer acts on the tab in
+/// front, which the verb must not change under it.
+pub(crate) const NATIVE_DIALOG_OPEN: &str = "a file dialog is open: answer it first";
+
 impl Docxy {
     /// Whether the active tab is still the one `id` was taken of
     /// (`active_tab_id`), for an
@@ -92,6 +97,9 @@ impl Docxy {
                 // ⚠️ Never call `show` before the spawn: here the App is
                 // borrowed, and the dialog's modal loop runs gpui's tasks.
                 let dialog = dialog.owned_by(window);
+                // The control pump keeps serving while it is up: its tab
+                // verbs wait until it is answered (#2327).
+                self.native_dialogs += 1;
                 cx.spawn_in(window, async move |this, cx| {
                     // The owner went between the spawn and this task.
                     if this.update_in(cx, |_, _, _| ()).is_err() {
@@ -99,6 +107,7 @@ impl Docxy {
                     }
                     let answer = crate::macos_menu::native_modal(|| show(dialog));
                     let _ = this.update_in(cx, |this, window, cx| {
+                        this.native_dialogs = this.native_dialogs.saturating_sub(1);
                         then(this, answer, window, cx);
                         cx.notify();
                     });

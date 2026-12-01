@@ -123,7 +123,7 @@ fn suite_specs() -> Vec<Spec> {
     vec![
         spec(
             "tabs.list",
-            "List the open tabs of the suite's selected window: index, kind (word, sheet, project, mail, help, pdf or an extension's kind), title, path, dirty, active, and placeholder when the tab's body is not drawn.",
+            "List the open tabs of the suite's selected window: index, kind (word, sheet, project, mail, help, pdf or an extension's kind), title, path, dirty, active, read_only, and placeholder when the tab's body is not drawn.",
             vec![],
             &[],
         ),
@@ -142,7 +142,7 @@ fn suite_specs() -> Vec<Spec> {
                     "read_only",
                     prop(
                         "boolean",
-                        "Optional: open it read-only (a save then needs save-as).",
+                        "Optional: open a workbook read-only (a save then needs save-as); refused for any other file.",
                     ),
                 ),
             ],

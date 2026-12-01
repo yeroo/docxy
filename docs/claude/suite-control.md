@@ -19,8 +19,10 @@ notes here as `##` sections. The user-facing page is `docs/suite-control.md`.
   saves a tab refuses while the person has anything open on the window
   (`window_busy_of`: `Docxy::open_dialog_buffer`, kept after
   `commit_dialog_buffers_for_exit` in `close.rs` so a buffer that function
-  learns to commit or drop goes in both, or the front tab's Project
-  prompt), whatever tab it names; only a `close` of the tab in front with
+  learns to commit or drop goes in both, plus the ribbon boxes
+  `drop_grid_state` clears and `native_dialogs`, the count of Deferred-route
+  native dialogs not yet answered, or the front tab's Project prompt),
+  whatever tab it names (`proj.new` and `proj.open` too); only a `close` of the tab in front with
   `discard` goes ahead. `select_tab`, `close_tab_asking`,
   `ext_close_refused` and the saves (`backstage = false`) all disturb the
   window, which is why. Control saves put the File page state back.

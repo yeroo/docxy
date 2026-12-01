@@ -56,6 +56,7 @@ pub(crate) fn tab_row(tabs: &[DocTab], i: usize, active: usize) -> Json {
         ),
         ("dirty", Json::Bool(t.dirty)),
         ("active", Json::Bool(i == active)),
+        ("read_only", Json::Bool(t.access.read_only)),
     ];
     if matches!(t.surface, Surface::Placeholder) || t.load_failed {
         fields.push(("placeholder", Json::Bool(true)));
@@ -146,6 +147,24 @@ pub(crate) fn typing_check(tab: &DocTab) -> Result<(), String> {
     }
 }
 
+/// What `open` says when `read_only` is asked of a file that does not open
+/// read-only.
+pub(crate) const READ_ONLY_WORKBOOKS: &str =
+    "read_only opens only workbooks; open it normally and use save-as to keep the original";
+
+/// The mode `open` opens `path` in: `read_only` only for a workbook, the
+/// one kind File › Open opens read-only (`effective_mode` opens any other
+/// normally, which a save would then write over).
+pub(crate) fn open_mode_for(path: &Path, read_only: bool) -> Result<OpenMode, String> {
+    if !read_only {
+        return Ok(OpenMode::Normal);
+    }
+    if effective_mode(path, OpenMode::ReadOnly) != OpenMode::ReadOnly {
+        return Err(READ_ONLY_WORKBOOKS.into());
+    }
+    Ok(OpenMode::ReadOnly)
+}
+
 /// Whether `close` may close `tab`: never under its own dialog, and a tab
 /// with unsaved changes only with `discard`.
 pub(crate) fn close_check(tab: &DocTab, discard: bool) -> Result<(), String> {
@@ -154,6 +173,11 @@ pub(crate) fn close_check(tab: &DocTab, discard: bool) -> Result<(), String> {
     }
     if tab.dirty && !discard {
         return Err(CLOSE_DIRTY.into());
+    }
+    // A comment being written is the document's own (#1329): a close that
+    // keeps work waits for it; saves leave it alone.
+    if !discard && tab.comment_draft.is_some() {
+        return Err(crate::control_doc::COMMENT_OPEN.into());
     }
     // Don't Save drops what is being typed with the rest: only a close
     // that keeps work waits for it.
@@ -216,15 +240,17 @@ fn new_kind(name: &str, cx: &App) -> Result<Kind, String> {
         "word" => Kind::Docx,
         "sheet" => Kind::Xlsx,
         "project" => Kind::Project,
-        other => {
-            let id = crate::ext_kinds::ExtId::intern(other);
-            if crate::ext_kinds::find(id, cx).is_none() {
+        other => match crate::ext_kinds::registered(cx)
+            .iter()
+            .find(|r| r.id.as_str() == other)
+        {
+            Some(r) => Kind::Ext(r.id),
+            None => {
                 return Err(format!(
                     "'kind' must be word, sheet, project or an extension's tab kind, not '{other}'"
                 ));
             }
-            Kind::Ext(id)
-        }
+        },
     })
 }
 
@@ -310,6 +336,13 @@ impl Docxy {
                 self.apply_effect(&effect, window, cx);
                 Reply::Now(json)
             }));
+        }
+        // Project's tab verbs open and make tabs: the window waits as for
+        // the suite's.
+        if matches!(verb, "proj.new" | "proj.open")
+            && let Err(e) = self.refuse_under_dialog().and_then(|()| self.window_busy())
+        {
+            return Some(Err(e));
         }
         self.dispatch_project(verb, args, window, cx)
             .map(|r| r.map(Reply::Now))
@@ -463,14 +496,10 @@ impl Docxy {
             .get("read_only")
             .and_then(Json::as_bool)
             .unwrap_or(false);
+        let mode = open_mode_for(&path, read_only)?;
         if let Some(i) = open_tab_index(&self.tabs, &path) {
             self.select_tab(i, window, cx);
         } else {
-            let mode = if read_only {
-                OpenMode::ReadOnly
-            } else {
-                OpenMode::Normal
-            };
             self.open_path(&path, mode, Reopen::Ask)?;
             self.backstage = false;
             let active = self.active;

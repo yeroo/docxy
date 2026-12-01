@@ -913,11 +913,13 @@ impl Docxy {
         self.sheet_rowh_edit = None;
     }
 
-    /// What [`Self::commit_dialog_buffers_for_exit`] would commit or drop
-    /// on the active tab, if anything is open: the words an agent's close of
-    /// that tab, or a verb that moves the cells and sheets they name, is
-    /// refused with (#2327). Kept beside it so the two cannot drift: a
-    /// buffer it learns to fold belongs here too.
+    /// What the person has open on the window that a tab switch, open,
+    /// close or save would commit, drop or hide, if anything: what
+    /// [`Self::commit_dialog_buffers_for_exit`] folds, and the ribbon boxes
+    /// `drop_grid_state` clears. The words a control verb that changes the
+    /// tabs, or moves the cells and sheets they name, is refused with
+    /// (#2327). Kept beside it so the two cannot drift: a buffer it learns
+    /// to fold belongs here too.
     pub(crate) fn open_dialog_buffer(&self) -> Option<&'static str> {
         if self.sheet_comment_edit.is_some() {
             return Some(crate::control_doc::COMMENT_OPEN);
@@ -935,6 +937,12 @@ impl Docxy {
             || self.sheet_rowh_edit.is_some()
         {
             return Some("a bar is open on the sheet: apply or cancel it first");
+        }
+        if self.name_box.is_some() || self.font_box.as_ref().is_some_and(|b| b.edited) {
+            return Some("a box on the ribbon is being typed in: finish or cancel it first");
+        }
+        if self.native_dialogs > 0 {
+            return Some(crate::native_dialog::NATIVE_DIALOG_OPEN);
         }
         None
     }

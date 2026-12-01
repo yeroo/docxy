@@ -226,3 +226,46 @@ fn the_tab_verbs_are_the_ones_that_wait_for_the_window() {
         assert!(!verb_waits_for_window(verb), "{verb}");
     }
 }
+
+/// `read_only` opens a workbook read-only, and only a workbook: any other
+/// file would open writable, which a save would write over.
+#[test]
+fn read_only_is_for_workbooks_and_the_row_says_it() {
+    let at = |name: &str| PathBuf::from("/tmp").join(name);
+    assert_eq!(
+        open_mode_for(&at("Book.xlsx"), true),
+        Ok(OpenMode::ReadOnly)
+    );
+    assert_eq!(open_mode_for(&at("Book.xlsx"), false), Ok(OpenMode::Normal));
+    for name in ["Notes.docx", "Notes.md", "Plan.xml", "Paper.pdf"] {
+        assert_eq!(
+            open_mode_for(&at(name), true),
+            Err(READ_ONLY_WORKBOOKS.into()),
+            "{name}"
+        );
+        assert_eq!(open_mode_for(&at(name), false), Ok(OpenMode::Normal));
+    }
+    let mut tabs = vec![sheet("Book1.xlsx")];
+    let row = |tabs: &[DocTab]| tab_row(tabs, 0, 0).get("read_only").and_then(Json::as_bool);
+    assert_eq!(row(&tabs), Some(false));
+    tabs[0].access.read_only = true;
+    assert_eq!(row(&tabs), Some(true));
+}
+
+/// A close that keeps work waits for a Word comment being written; Don't
+/// Save (`discard`) does not.
+#[test]
+fn a_close_waits_for_a_comment_being_written() {
+    let mut tab = word("Notes.docx");
+    tab.comment_draft = Some(CommentDraft {
+        text: "Half".into(),
+        caret: 4,
+        sel: false,
+        len: 4,
+    });
+    assert_eq!(
+        close_check(&tab, false),
+        Err(crate::control_doc::COMMENT_OPEN.into())
+    );
+    assert_eq!(close_check(&tab, true), Ok(()));
+}

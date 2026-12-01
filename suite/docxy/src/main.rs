@@ -6366,6 +6366,10 @@ struct Docxy {
     sheet_rename: Option<SheetRename>,
     /// The sheet's Name Box while it has the keyboard (#1343).
     name_box: Option<NameBoxEdit>,
+    /// Native dialogs shown on the Deferred route (Windows) and not yet
+    /// answered (#2327): the control pump serves verbs meanwhile, and its
+    /// tab verbs wait for them.
+    native_dialogs: u32,
     /// The Home ribbon's Font or Font Size box while it has the keyboard (#1344).
     font_box: Option<FontBoxEdit>,
     /// File > Info's Title, Tags or Author field while it has the keyboard (#1364).
@@ -19329,6 +19333,7 @@ impl Docxy {
             sheet_pick: None,
             sheet_rename: None,
             name_box: None,
+            native_dialogs: 0,
             font_box: None,
             info_edit: None,
             info_note: None,

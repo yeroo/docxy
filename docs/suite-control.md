@@ -190,9 +190,9 @@ The suite verbs:
 
 | Verb | Arguments | Answer |
 |---|---|---|
-| `tabs.list` | — | `{tabs: [{index, kind, title, path, dirty, active, placeholder?}], active}`: `kind` is `word`, `sheet`, `project`, `mail`, `help`, `pdf` or an extension's kind id; `placeholder` when the tab's body is not drawn |
+| `tabs.list` | — | `{tabs: [{index, kind, title, path, dirty, active, read_only, placeholder?}], active}`: `kind` is `word`, `sheet`, `project`, `mail`, `help`, `pdf` or an extension's kind id; `read_only` when a save needs save-as; `placeholder` when the tab's body is not drawn |
 | `tab.activate` | `{tab}` (any kind) | the tab's row, after bringing it to the front as a click does |
-| `open` | `{path, read_only?}` | the tab's row and `status`: an absolute path opened as File › Open opens it (recorded as a recent file), or a file already open brought to the front as it is |
+| `open` | `{path, read_only?}` | the tab's row and `status`: an absolute path opened as File › Open opens it (recorded as a recent file), or a file already open brought to the front as it is; `read_only` opens a workbook read-only and is refused for any other file (`read_only opens only workbooks; open it normally and use save-as to keep the original`) |
 | `new` | `{kind}`: `word`, `sheet`, `project` or an extension's kind id | the new tab's row (File › New) |
 | `save` | `{tab?}` | the row; a tab Save would ask a name for (never saved, read-only, repaired, converted, an imported Word 97-2003 file) is refused: `this tab needs a name: use save-as with a "path"` |
 | `save-as` | `{tab?, path, replace?}` | the row; the type follows the extension, as Save As; a relative path is against the tab's folder; a file that exists, other than the tab's own, is refused unless `replace` |
@@ -221,14 +221,18 @@ A verb refuses what the UI refuses, in the UI's words, and changes nothing:
 wait the same way while the person has a workbook's cell entry, a Project
 cell or the header or footer open, and a `close` also while a PDF form field
 is being filled in: the UI's save and close would commit what they are
-typing. A Word write also waits while a new comment is being written (`a
-comment is being written: post or cancel it first`).
+typing. A Word write, and a `close` without `discard` of a Word tab, also
+wait while a new comment is being written on it (`a comment is being
+written: post or cancel it first`); saves leave the comment alone.
 
 A verb that switches, opens, creates, closes or saves a tab (`tab.activate`,
-`open`, `new`, `close`, `save`, `save-as`, `doc.save`, `wb.save`) waits while
-the person has anything open on the window: the sheet's comment bar, the
-sheet-rename bar, a File › Info property, a range field, a rule or row-height
-bar, or the Project prompt of the tab in front. It answers that bar's message,
+`open`, `new`, `close`, `save`, `save-as`, `doc.save`, `wb.save`, and
+Project's `proj.new` and `proj.open`) waits while the person has anything
+open on the window: the sheet's comment bar, the sheet-rename bar, a File ›
+Info property, a range field, a rule or row-height bar, the Name Box or an
+edited Font or Font Size box, a file dialog (a Save As picker that the
+window keeps serving verbs under), or the Project prompt of the tab in
+front. It answers that bar's message,
 whichever tab it names. The one exception is a `close` of the tab in front
 with `discard`: its bars go with it, as Don't Save. A verb that moves rows,
 columns or sheets (`row.*`, `col.*`, `sheet.add`, `sheet.remove`,
