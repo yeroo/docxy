@@ -32,7 +32,7 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, FontWeight, Global, Hsla, InteractiveElement,
     IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, div, px,
-    rgb, svg,
+    rgb,
 };
 use gpui_component::v_flex;
 use projcore::json::Json as PJson;
@@ -754,9 +754,7 @@ impl Docxy {
                 .items_center()
                 .gap_2()
                 .mt_3()
-                .when_some(row.icon, |d, icon| {
-                    d.child(svg().path(icon).size(px(16.)).text_color(fg))
-                })
+                .when_some(row.icon, |d, icon| d.child(crate::icon_svg(icon, 16., fg)))
                 .child(
                     div()
                         .text_color(fg)
