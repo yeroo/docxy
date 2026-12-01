@@ -150,6 +150,11 @@ issue number to find its notes.
   manual bundles (#1022), the Help tab and F1 (#1855), the manual revision in
   About and the Help footer (#1857), F1 on a hovered ribbon command (#1869),
   F1 on a focused pane, `pane:<id>` (#2077).
+- `docs/claude/suite-control.md`: before changing the suite's control server,
+  `suite --mcp` or the `ext` control API: the one dispatch and its verb
+  tables, the tools and reserved namespaces, Word and Sheet edits through
+  the UI's paths, pending answers, the "Allow control by agents" setting
+  (#2327).
 - `docs/claude/integration.md`: before changing the `integration/` crate (the integration
   plugin's host side, #2317): the contract `docs/integration-plugins.md`, `start`, `global` and
   `shutdown`, the asks at start and in the background (`ask_at_start`), the kept reads, the
