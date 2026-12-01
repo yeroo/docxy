@@ -16,18 +16,23 @@
 //! version, and loads the user-interface symbols of a library that has them
 //! as a [`UiPlugin`]: its manifest, and calls for state, commands and the
 //! chart overlay ([`crate::uiplugin`]). A library without the target symbol
-//! is a format plugin only (its UI symbols are not looked up).
+//! is a format plugin only (its UI symbols are not looked up). Such a host
+//! also reads a library's settings schema (`yppx_settings_schema`, #2328)
+//! and keeps its `yppx_settings_apply` ([`PluginSettings`]), and through
+//! [`load_plugins_with`] may leave a library the user switched off loaded
+//! but unregistered: its formats and UI are not in [`Loaded`].
 //!
 //! Loading a library runs its initialisation code with the host's rights:
 //! put only plugins you trust in a plugin directory.
 
 use super::ProjectFormat;
 use crate::formatting::Formatting;
+use crate::json::Json;
 use crate::model::Project;
 use crate::mspdi::{read_mspdi, write_mspdi};
 use crate::plugin_abi::{self as abi, YppxBuf};
 use crate::uiplugin::{
-    Command, CommandResult, Manifest, OverlayCtx, Shape, State, StateCtx, Target,
+    Command, CommandResult, Manifest, OverlayCtx, SettingsSchema, Shape, State, StateCtx, Target,
 };
 use std::collections::HashSet;
 use std::ffi::{CStr, CString};
@@ -55,6 +60,9 @@ pub struct Loaded {
     pub errors: Vec<String>,
     /// The same, as the library's path and the reason.
     pub skipped: Vec<(PathBuf, String)>,
+    /// The libraries with settings (#2328), switched off or not, in load
+    /// order.
+    pub settings: Vec<Arc<PluginSettings>>,
 }
 
 /// A loaded library, for `app-info`.
@@ -69,6 +77,27 @@ pub struct PluginInfo {
     pub target: Option<Target>,
     /// Whether it is a UI plugin.
     pub ui: bool,
+    /// Its key for the host's settings ([`plugin_key`]): its file name
+    /// lower-cased, without the library extension.
+    pub key: String,
+    /// Its settings schema (#2328), when it has the settings symbols and the
+    /// schema parsed.
+    pub settings: Option<SettingsSchema>,
+    /// Whether its formats and UI were registered: false for a library the
+    /// host switched off ([`load_plugins_with`]).
+    pub enabled: bool,
+}
+
+/// A library's key in a host's settings (#2328): its file name lower-cased,
+/// without the platform's library extension (`yppx_mpp` for `Yppx_Mpp.dll`),
+/// so a file renamed in case on a case-blind file system keeps its settings.
+pub fn plugin_key(file_name: &str) -> String {
+    let lower = file_name.to_ascii_lowercase();
+    let suffix = std::env::consts::DLL_SUFFIX;
+    match lower.strip_suffix(suffix) {
+        Some(stem) if !stem.is_empty() => stem.to_string(),
+        _ => lower,
+    }
 }
 
 /// Every format the plugins in `dirs` declare, in directory order (and file
@@ -92,6 +121,21 @@ pub fn load_plugins_with_errors(dirs: &[PathBuf]) -> (Vec<Box<dyn ProjectFormat>
 /// symbols is a [`UiPlugin`] too. With no host the targets are not checked
 /// and no UI loads.
 pub fn load_plugins_for(dirs: &[PathBuf], host: Option<Host>) -> Loaded {
+    load_plugins_with(dirs, host, &|_| false)
+}
+
+/// [`load_plugins_for`], leaving the libraries whose [`plugin_key`] `off`
+/// names switched off (#2328): each is loaded and its schema read (its
+/// [`PluginInfo`] says `enabled: false`, and it is among
+/// [`Loaded::settings`]), but its formats and UI are not registered.
+/// A library's settings that cannot be read (one symbol of the two, a schema
+/// that does not parse) are said among the errors; the library loads
+/// without them.
+pub fn load_plugins_with(
+    dirs: &[PathBuf],
+    host: Option<Host>,
+    off: &dyn Fn(&str) -> bool,
+) -> Loaded {
     let mut loaded = Loaded::default();
     let mut seen = HashSet::new();
     for dir in dirs {
@@ -110,9 +154,19 @@ pub fn load_plugins_for(dirs: &[PathBuf], host: Option<Host>) -> Loaded {
                 continue;
             }
             match load_plugin_for(&path, host) {
-                Ok(library) => {
-                    loaded.formats.extend(library.formats);
-                    loaded.ui.extend(library.ui);
+                Ok(mut library) => {
+                    if let Some(e) = library.settings_error.take() {
+                        loaded
+                            .errors
+                            .push(format!("{}: settings not loaded: {e}", path.display()));
+                    }
+                    loaded.settings.extend(library.settings);
+                    if off(&library.info.key) {
+                        library.info.enabled = false;
+                    } else {
+                        loaded.formats.extend(library.formats);
+                        loaded.ui.extend(library.ui);
+                    }
                     loaded.plugins.push(library.info);
                 }
                 Err(e) => {
@@ -130,6 +184,10 @@ pub struct Library {
     pub formats: Vec<Box<dyn ProjectFormat>>,
     pub ui: Option<Arc<UiPlugin>>,
     pub info: PluginInfo,
+    /// Its settings (#2328), when it has them and they could be read.
+    pub settings: Option<Arc<PluginSettings>>,
+    /// Why its settings could not be read; the library loads without them.
+    pub settings_error: Option<String>,
 }
 
 /// Whether `path` names a plugin library: `yppx_` and the platform's
@@ -226,12 +284,25 @@ pub fn load_plugin_for(path: &Path, host: Option<Host>) -> Result<Library, Strin
     } else {
         None
     };
+    // The settings symbols (#2328), behind the same gate as the UI's. A
+    // problem with them costs the settings, never the formats.
+    let (settings, settings_error) = if target.is_some() && host.is_some() {
+        match PluginSettings::load(library, &plugin) {
+            Ok(settings) => (settings.map(Arc::new), None),
+            Err(e) => (None, Some(e)),
+        }
+    } else {
+        (None, None)
+    };
     let info = PluginInfo {
+        key: plugin_key(&name),
         file: name,
         path,
         formats: decls.iter().map(|d| d.ext.clone()).collect(),
         target,
         ui: ui.is_some(),
+        settings: settings.as_ref().map(|s| s.schema.clone()),
+        enabled: true,
     };
     let formats = decls
         .into_iter()
@@ -251,7 +322,13 @@ pub fn load_plugin_for(path: &Path, host: Option<Host>) -> Result<Library, Strin
             }) as Box<dyn ProjectFormat>
         })
         .collect();
-    Ok(Library { formats, ui, info })
+    Ok(Library {
+        formats,
+        ui,
+        info,
+        settings,
+        settings_error,
+    })
 }
 
 /// # Safety
@@ -582,6 +659,100 @@ impl UiPlugin {
     }
 }
 
+/// Both settings symbols or neither (#2328): `Ok(None)` for neither, an
+/// error naming the one missing for one alone.
+fn both_or_neither<A, B>(schema: Option<A>, apply: Option<B>) -> Result<Option<(A, B)>, String> {
+    match (schema, apply) {
+        (Some(a), Some(b)) => Ok(Some((a, b))),
+        (None, None) => Ok(None),
+        (Some(_), None) => Err(format!(
+            "it exports {} without {}",
+            abi::SYMBOL_SETTINGS_SCHEMA,
+            abi::SYMBOL_SETTINGS_APPLY
+        )),
+        (None, Some(_)) => Err(format!(
+            "it exports {} without {}",
+            abi::SYMBOL_SETTINGS_APPLY,
+            abi::SYMBOL_SETTINGS_SCHEMA
+        )),
+    }
+}
+
+/// A library's settings (#2328): its schema, read once at load, and its
+/// `yppx_settings_apply`.
+pub struct PluginSettings {
+    plugin: Arc<Plugin>,
+    apply: abi::SettingsApplyFn,
+    key: String,
+    schema: SettingsSchema,
+}
+
+impl PluginSettings {
+    /// The settings of `library`, when it has both symbols.
+    fn load(
+        library: &'static libloading::Library,
+        plugin: &Arc<Plugin>,
+    ) -> Result<Option<PluginSettings>, String> {
+        // SAFETY: each symbol is looked up with the type the ABI declares;
+        // the library is never unloaded.
+        let found = unsafe {
+            both_or_neither(
+                optional_symbol::<abi::FormatsFn>(library, abi::SYMBOL_SETTINGS_SCHEMA),
+                optional_symbol::<abi::SettingsApplyFn>(library, abi::SYMBOL_SETTINGS_APPLY),
+            )
+        }?;
+        let Some((schema_fn, apply)) = found else {
+            return Ok(None);
+        };
+        let schema = {
+            let _guard = plugin.lock.lock().unwrap_or_else(|e| e.into_inner());
+            let text = call_buf(
+                &plugin.name,
+                plugin.api.free,
+                plugin.api.last_error,
+                // SAFETY: an ABI call with a buffer for the plugin to fill.
+                |out| unsafe { schema_fn(out) },
+            )?;
+            SettingsSchema::parse(&text)?
+        };
+        Ok(Some(PluginSettings {
+            plugin: Arc::clone(plugin),
+            apply,
+            key: plugin_key(&plugin.name),
+            schema,
+        }))
+    }
+
+    /// The library's file name.
+    pub fn name(&self) -> &str {
+        &self.plugin.name
+    }
+
+    /// Its [`plugin_key`].
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    pub fn schema(&self) -> &SettingsSchema {
+        &self.schema
+    }
+
+    /// `yppx_settings_apply` with `values` (an object, normally
+    /// [`SettingsSchema::values`]), under the lock every call into the
+    /// library takes, so it never runs inside a read or a write.
+    pub fn apply(&self, values: &Json) -> Result<(), String> {
+        let text = values.to_string();
+        let _guard = self.plugin.lock.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: an ABI call; `text` is valid for its length for the
+        // duration of the call.
+        let code = unsafe { (self.apply)(text.as_ptr(), text.len()) };
+        if code != abi::OK {
+            return Err(self.plugin.error(code));
+        }
+        Ok(())
+    }
+}
+
 /// One type a plugin declares, as a [`ProjectFormat`].
 struct PluginFormat {
     plugin: Arc<Plugin>,
@@ -774,6 +945,58 @@ mod tests {
             },
             lock: Mutex::new(()),
         }
+    }
+
+    #[test]
+    fn settings_symbols_come_both_or_neither() {
+        assert_eq!(both_or_neither::<u8, u8>(None, None), Ok(None));
+        assert_eq!(both_or_neither(Some(1), Some(2)), Ok(Some((1, 2))));
+        let e = both_or_neither(Some(1), None::<u8>).unwrap_err();
+        assert!(
+            e.ends_with("yppx_settings_schema without yppx_settings_apply"),
+            "{e}"
+        );
+        let e = both_or_neither(None::<u8>, Some(1)).unwrap_err();
+        assert!(
+            e.ends_with("yppx_settings_apply without yppx_settings_schema"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn a_plugin_key_is_its_file_name_lower_cased_without_the_extension() {
+        let suffix = std::env::consts::DLL_SUFFIX;
+        assert_eq!(plugin_key(&format!("Yppx_Mpp{suffix}")), "yppx_mpp");
+        assert_eq!(
+            plugin_key(&format!("yppx_mpp{}", suffix.to_ascii_uppercase())),
+            "yppx_mpp"
+        );
+        assert_eq!(plugin_key("YPPX_Odd"), "yppx_odd");
+    }
+
+    unsafe extern "C" fn stub_apply(values: *const u8, len: usize) -> i32 {
+        // SAFETY: the host passes `len` bytes.
+        let text = String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(values, len) });
+        note(format!("apply {text}"));
+        if text.contains("fail") { 4 } else { abi::OK }
+    }
+
+    #[test]
+    fn apply_hands_the_values_over_and_says_a_refusal() {
+        let settings = PluginSettings {
+            plugin: Arc::new(stub_plugin(false, false)),
+            apply: stub_apply,
+            key: "stub".into(),
+            schema: SettingsSchema::default(),
+        };
+        settings
+            .apply(&Json::obj(vec![("a", Json::Bool(true))]))
+            .unwrap();
+        assert_eq!(calls(), [r#"apply {"a":true}"#]);
+        let e = settings
+            .apply(&Json::obj(vec![("a", Json::str("fail"))]))
+            .unwrap_err();
+        assert_eq!(e, "stub: internal error (code 4)");
     }
 
     #[test]

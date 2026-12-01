@@ -19,10 +19,12 @@
 //!   the host must refuse.
 //!
 //! It also carries the optional version target and user-interface symbols
-//! (`ui`), so the hosts' UI plumbing is covered without any real plugin.
+//! (`ui`), so the hosts' UI plumbing is covered without any real plugin, and
+//! the settings symbols (`settings`, #2328).
 
 mod fmt;
 mod json;
+mod settings;
 mod ui;
 
 use std::ffi::CStr;
@@ -39,6 +41,7 @@ pub struct YppxBuf {
 pub(crate) const OK: i32 = 0;
 pub(crate) const UNSUPPORTED_EXTENSION: i32 = 1;
 pub(crate) const MALFORMED_INPUT: i32 = 2;
+pub(crate) const INTERNAL_ERROR: i32 = 4;
 
 const FORMATS: &str =
     r#"[{"ext":"fakeproj","label":"Fake Project","read":true,"write":true,"default":true}]"#;

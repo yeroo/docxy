@@ -2099,6 +2099,292 @@ pub fn parse_shapes(json: &str) -> Result<Vec<Shape>, String> {
     Ok(out)
 }
 
+// ---- settings (#2328) ----------------------------------------------------------
+
+/// What `yppx_settings_schema` returns (#2328): the library's settings as
+/// data, which the suite draws in its Settings under the library's Enabled
+/// switch, saves under the library's key, and hands back through
+/// `yppx_settings_apply` ([`SettingsSchema::values`]).
+///
+/// ```json
+/// {"label":"Fixture","sections":[{"title":"General","fields":[
+///   {"id":"verbose","label":"Verbose","kind":"checkbox","default":false},
+///   {"id":"mode","label":"Mode","kind":"choice","default":"fast",
+///    "choices":[{"id":"fast","label":"Fast"},{"id":"thorough","label":"Thorough"}]},
+///   {"id":"prefix","label":"Prefix","kind":"text","default":""},
+///   {"id":"level","label":"Level","kind":"number","default":3,"min":0,"max":10,"step":1}]}]}
+/// ```
+///
+/// Parsed strictly, unlike the manifest: a field with no id or label, an id
+/// two fields share, an unknown kind, a default of the wrong type, a choice
+/// default that is none of its choices, or a number default outside its
+/// range is refused, as is an empty schema. Unknown keys are still ignored.
+/// A field id is ASCII letters, digits, `.`, `_` and `-`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SettingsSchema {
+    /// The section's title; empty leaves the host's (the library's name).
+    pub label: String,
+    pub sections: Vec<SettingsGroup>,
+}
+
+// Every number is parsed from JSON, which has no NaN.
+impl Eq for SettingsSchema {}
+
+/// A titled group of fields (`sections` in the JSON).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SettingsGroup {
+    /// Empty for no heading.
+    pub title: String,
+    pub fields: Vec<SettingsField>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SettingsField {
+    pub id: String,
+    pub label: String,
+    pub kind: SettingsKind,
+}
+
+/// A field's kind, with its default and limits.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SettingsKind {
+    Checkbox {
+        default: bool,
+    },
+    /// One of `choices` (`(id, label)`), by id.
+    Choice {
+        default: String,
+        choices: Vec<(String, String)>,
+    },
+    Text {
+        default: String,
+    },
+    /// A number from `min` to `max` (either open when absent) in steps of
+    /// `step` (1 when absent).
+    Number {
+        default: f64,
+        min: Option<f64>,
+        max: Option<f64>,
+        step: f64,
+    },
+}
+
+/// Whether `id` may name a setting: ASCII letters, digits, `.`, `_`, `-`.
+fn setting_id_ok(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+impl SettingsSchema {
+    pub fn parse(json: &str) -> Result<SettingsSchema, String> {
+        let v = Json::parse(json).map_err(|e| format!("the settings JSON: {e}"))?;
+        if v.as_object().is_none() {
+            return Err("the settings JSON is not an object".into());
+        }
+        let label = match v.get("label") {
+            None | Some(Json::Null) => String::new(),
+            Some(Json::Str(s)) => s.clone(),
+            Some(_) => return Err("the settings' label is not a string".into()),
+        };
+        let groups = match v.get("sections") {
+            Some(Json::Arr(items)) => items.as_slice(),
+            _ => return Err("the settings JSON has no \"sections\" array".into()),
+        };
+        let mut seen: Vec<&str> = Vec::new();
+        let mut sections = Vec::new();
+        for (g, group) in groups.iter().enumerate() {
+            let at = format!("settings section {}", g + 1);
+            if group.as_object().is_none() {
+                return Err(format!("{at} is not an object"));
+            }
+            let title = match group.get("title") {
+                None | Some(Json::Null) => String::new(),
+                Some(Json::Str(s)) => s.clone(),
+                Some(_) => return Err(format!("{at}: its title is not a string")),
+            };
+            let items = match group.get("fields") {
+                Some(Json::Arr(items)) => items.as_slice(),
+                _ => return Err(format!("{at} has no \"fields\" array")),
+            };
+            let mut fields = Vec::new();
+            for (f, item) in items.iter().enumerate() {
+                let at = format!("{at}, field {}", f + 1);
+                let field = SettingsField::parse(item).map_err(|e| format!("{at}: {e}"))?;
+                if seen.contains(&field.id.as_str()) {
+                    return Err(format!("{at}: id \"{}\" is used twice", field.id));
+                }
+                fields.push(field);
+                seen.push(item.get_str("id").unwrap_or_default());
+            }
+            sections.push(SettingsGroup { title, fields });
+        }
+        if seen.is_empty() {
+            return Err("the settings JSON has no field".into());
+        }
+        Ok(SettingsSchema { label, sections })
+    }
+
+    /// Every field, in order.
+    pub fn fields(&self) -> impl Iterator<Item = &SettingsField> {
+        self.sections.iter().flat_map(|s| s.fields.iter())
+    }
+
+    /// The field `id`.
+    pub fn field(&self, id: &str) -> Option<&SettingsField> {
+        self.fields().find(|f| f.id == id)
+    }
+
+    /// What `yppx_settings_apply` gets: every field's value, in order, from
+    /// `saved` (an object of field id to value) where it holds a valid one
+    /// for its field ([`SettingsField::value`]), else its default. Keys of
+    /// `saved` no field has are left out.
+    pub fn values(&self, saved: &Json) -> Json {
+        Json::Obj(
+            self.fields()
+                .map(|f| (f.id.clone(), f.value(saved.get(&f.id))))
+                .collect(),
+        )
+    }
+}
+
+impl SettingsField {
+    fn parse(v: &Json) -> Result<SettingsField, String> {
+        if v.as_object().is_none() {
+            return Err("not an object".into());
+        }
+        let id = v.get_str("id").unwrap_or_default();
+        if !setting_id_ok(id) {
+            return Err(format!(
+                "id \"{id}\" is not ASCII letters, digits, '.', '_' or '-'"
+            ));
+        }
+        let label = v
+            .get_str("label")
+            .filter(|l| !l.trim().is_empty())
+            .ok_or_else(|| format!("\"{id}\" has no label"))?;
+        let default = v.get("default");
+        let wrong = |what: &str| format!("\"{id}\": its default is not {what}");
+        let kind = match v.get_str("kind").unwrap_or_default() {
+            "checkbox" => SettingsKind::Checkbox {
+                default: match default {
+                    None => false,
+                    Some(d) => d.as_bool().ok_or_else(|| wrong("true or false"))?,
+                },
+            },
+            "text" => SettingsKind::Text {
+                default: match default {
+                    None => String::new(),
+                    Some(d) => d.as_str().ok_or_else(|| wrong("a string"))?.to_string(),
+                },
+            },
+            "choice" => {
+                let mut choices: Vec<(String, String)> = Vec::new();
+                for c in v.list("choices") {
+                    let cid = c.get_str("id").unwrap_or_default();
+                    if !setting_id_ok(cid) {
+                        return Err(format!("\"{id}\": choice id \"{cid}\" is not valid"));
+                    }
+                    if choices.iter().any(|(k, _)| k == cid) {
+                        return Err(format!("\"{id}\": choice \"{cid}\" is listed twice"));
+                    }
+                    let clabel = c
+                        .get_str("label")
+                        .filter(|l| !l.trim().is_empty())
+                        .ok_or_else(|| format!("\"{id}\": choice \"{cid}\" has no label"))?;
+                    choices.push((cid.to_string(), clabel.to_string()));
+                }
+                let Some((first, _)) = choices.first() else {
+                    return Err(format!("\"{id}\" has no choices"));
+                };
+                let default = match default {
+                    None => first.clone(),
+                    Some(d) => d.as_str().ok_or_else(|| wrong("a choice id"))?.to_string(),
+                };
+                if !choices.iter().any(|(k, _)| *k == default) {
+                    return Err(format!("\"{id}\": its default \"{default}\" is no choice"));
+                }
+                SettingsKind::Choice { default, choices }
+            }
+            "number" => {
+                let num = |key: &str| match v.get(key) {
+                    None | Some(Json::Null) => Ok(None),
+                    Some(Json::Num(n)) => Ok(Some(*n)),
+                    Some(_) => Err(format!("\"{id}\": its {key} is not a number")),
+                };
+                let (min, max) = (num("min")?, num("max")?);
+                let step = num("step")?.unwrap_or(1.0);
+                if step <= 0.0 {
+                    return Err(format!("\"{id}\": its step is not above 0"));
+                }
+                if let (Some(lo), Some(hi)) = (min, max)
+                    && lo > hi
+                {
+                    return Err(format!("\"{id}\": its min is above its max"));
+                }
+                let default = match default {
+                    None => min.unwrap_or(0.0).max(0.0).min(max.unwrap_or(f64::MAX)),
+                    Some(d) => d.as_f64().ok_or_else(|| wrong("a number"))?,
+                };
+                if min.is_some_and(|lo| default < lo) || max.is_some_and(|hi| default > hi) {
+                    return Err(format!("\"{id}\": its default is outside its range"));
+                }
+                SettingsKind::Number {
+                    default,
+                    min,
+                    max,
+                    step,
+                }
+            }
+            other => return Err(format!("\"{id}\": unknown kind \"{other}\"")),
+        };
+        Ok(SettingsField {
+            id: id.to_string(),
+            label: label.to_string(),
+            kind,
+        })
+    }
+
+    /// The field's default value.
+    pub fn default_value(&self) -> Json {
+        match &self.kind {
+            SettingsKind::Checkbox { default } => Json::Bool(*default),
+            SettingsKind::Choice { default, .. } | SettingsKind::Text { default } => {
+                Json::Str(default.clone())
+            }
+            SettingsKind::Number { default, .. } => Json::Num(*default),
+        }
+    }
+
+    /// Whether `v` is a value this field may hold: a boolean for a
+    /// checkbox, one of its choice ids, a string for text, a number in
+    /// range.
+    pub fn accepts(&self, v: &Json) -> bool {
+        match (&self.kind, v) {
+            (SettingsKind::Checkbox { .. }, Json::Bool(_)) => true,
+            (SettingsKind::Choice { choices, .. }, Json::Str(s)) => {
+                choices.iter().any(|(k, _)| k == s)
+            }
+            (SettingsKind::Text { .. }, Json::Str(_)) => true,
+            (SettingsKind::Number { min, max, .. }, Json::Num(n)) => {
+                n.is_finite() && !min.is_some_and(|lo| *n < lo) && !max.is_some_and(|hi| *n > hi)
+            }
+            _ => false,
+        }
+    }
+
+    /// `saved` when this field accepts it, else the default: a saved value
+    /// of the wrong type, an unknown choice or a number out of range falls
+    /// back.
+    pub fn value(&self, saved: Option<&Json>) -> Json {
+        saved
+            .filter(|v| self.accepts(v))
+            .cloned()
+            .unwrap_or_else(|| self.default_value())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2882,5 +3168,162 @@ mod tests {
         assert!(parse_shapes(r#"[{"kind":"blob"}]"#).is_err());
         assert!(parse_shapes(r#"[{"kind":"arrow","from":[1,2]}]"#).is_err());
         assert!(parse_shapes(r#"[{"kind":"polyline","points":[[1]]}]"#).is_err());
+    }
+
+    const SETTINGS: &str = r#"{"label":"Fixture","sections":[{"title":"General","fields":[
+        {"id":"verbose","label":"Verbose","kind":"checkbox","default":false},
+        {"id":"mode","label":"Mode","kind":"choice","default":"fast",
+         "choices":[{"id":"fast","label":"Fast"},{"id":"thorough","label":"Thorough"}]},
+        {"id":"prefix","label":"Prefix","kind":"text","default":"","extra":1}]},
+        {"fields":[{"id":"level","label":"Level","kind":"number","default":3,"min":0,"max":10}]}]}"#;
+
+    #[test]
+    fn a_settings_schema_parses_each_kind() {
+        let s = SettingsSchema::parse(SETTINGS).unwrap();
+        assert_eq!(s.label, "Fixture");
+        assert_eq!(s.sections.len(), 2);
+        assert_eq!(s.sections[0].title, "General");
+        assert_eq!(s.sections[1].title, "");
+        let ids: Vec<&str> = s.fields().map(|f| f.id.as_str()).collect();
+        assert_eq!(ids, ["verbose", "mode", "prefix", "level"]);
+        assert_eq!(
+            s.field("mode").unwrap().kind,
+            SettingsKind::Choice {
+                default: "fast".into(),
+                choices: vec![
+                    ("fast".into(), "Fast".into()),
+                    ("thorough".into(), "Thorough".into())
+                ],
+            }
+        );
+        assert_eq!(
+            s.field("level").unwrap().kind,
+            SettingsKind::Number {
+                default: 3.0,
+                min: Some(0.0),
+                max: Some(10.0),
+                step: 1.0,
+            }
+        );
+        // Defaults may be left out: false, "", the first choice, 0 or min.
+        let s = SettingsSchema::parse(
+            r#"{"sections":[{"fields":[{"id":"a","label":"A","kind":"checkbox"},
+            {"id":"b","label":"B","kind":"choice","choices":[{"id":"x","label":"X"}]},
+            {"id":"c","label":"C","kind":"number","min":2}]}]}"#,
+        )
+        .unwrap();
+        assert_eq!(s.label, "");
+        assert_eq!(
+            s.values(&Json::Null).to_string(),
+            r#"{"a":false,"b":"x","c":2}"#
+        );
+    }
+
+    #[test]
+    fn a_malformed_settings_schema_is_refused_with_its_place() {
+        let field = |f: &str| format!(r#"{{"sections":[{{"fields":[{f}]}}]}}"#);
+        let cases = [
+            ("[]".to_string(), "not an object"),
+            (r#"{"label":1,"sections":[]}"#.to_string(), "label"),
+            ("{}".to_string(), "no \"sections\""),
+            (r#"{"sections":[]}"#.to_string(), "no field"),
+            (
+                r#"{"sections":[{"title":"t"}]}"#.to_string(),
+                "no \"fields\"",
+            ),
+            (field(r#"{"label":"A","kind":"text"}"#), "id \"\""),
+            (
+                field(r#"{"id":"a b","label":"A","kind":"text"}"#),
+                "id \"a b\"",
+            ),
+            (field(r#"{"id":"a","kind":"text"}"#), "no label"),
+            (
+                field(r#"{"id":"a","label":"A","kind":"slider"}"#),
+                "unknown kind",
+            ),
+            (field(r#"{"id":"a","label":"A"}"#), "unknown kind \"\""),
+            (
+                field(r#"{"id":"a","label":"A","kind":"checkbox","default":1}"#),
+                "true or false",
+            ),
+            (
+                field(r#"{"id":"a","label":"A","kind":"text","default":false}"#),
+                "a string",
+            ),
+            (
+                field(r#"{"id":"a","label":"A","kind":"choice"}"#),
+                "no choices",
+            ),
+            (
+                field(
+                    r#"{"id":"a","label":"A","kind":"choice","default":"z","choices":[{"id":"x","label":"X"}]}"#,
+                ),
+                "is no choice",
+            ),
+            (
+                field(
+                    r#"{"id":"a","label":"A","kind":"choice","choices":[{"id":"x","label":"X"},{"id":"x","label":"Y"}]}"#,
+                ),
+                "twice",
+            ),
+            (
+                field(r#"{"id":"a","label":"A","kind":"choice","choices":[{"id":"x"}]}"#),
+                "no label",
+            ),
+            (
+                field(r#"{"id":"a","label":"A","kind":"number","default":"1"}"#),
+                "a number",
+            ),
+            (
+                field(r#"{"id":"a","label":"A","kind":"number","default":11,"max":10}"#),
+                "outside",
+            ),
+            (
+                field(r#"{"id":"a","label":"A","kind":"number","min":3,"max":1}"#),
+                "min is above",
+            ),
+            (
+                field(r#"{"id":"a","label":"A","kind":"number","step":0}"#),
+                "step",
+            ),
+            (
+                field(r#"{"id":"a","label":"A","kind":"number","min":"0"}"#),
+                "min is not",
+            ),
+            (
+                field(
+                    r#"{"id":"a","label":"A","kind":"text"},{"id":"a","label":"B","kind":"text"}"#,
+                ),
+                "used twice",
+            ),
+        ];
+        for (json, want) in cases {
+            let err = SettingsSchema::parse(&json).unwrap_err();
+            assert!(err.contains(want), "{json}: {err}");
+        }
+        let err =
+            SettingsSchema::parse(&field(r#"{"id":"a","label":"A","kind":"x"}"#)).unwrap_err();
+        assert!(err.starts_with("settings section 1, field 1: "), "{err}");
+    }
+
+    #[test]
+    fn saved_settings_overlay_the_defaults_and_bad_ones_fall_back() {
+        let s = SettingsSchema::parse(SETTINGS).unwrap();
+        assert_eq!(
+            s.values(&Json::Null).to_string(),
+            r#"{"verbose":false,"mode":"fast","prefix":"","level":3}"#
+        );
+        let saved =
+            Json::parse(r#"{"verbose":true,"mode":"thorough","prefix":"P-","level":7,"gone":1}"#)
+                .unwrap();
+        assert_eq!(
+            s.values(&saved).to_string(),
+            r#"{"verbose":true,"mode":"thorough","prefix":"P-","level":7}"#
+        );
+        let bad = Json::parse(r#"{"verbose":"yes","mode":"slow","prefix":3,"level":11}"#).unwrap();
+        assert_eq!(s.values(&bad), s.values(&Json::Null));
+        let level = s.field("level").unwrap();
+        assert!(level.accepts(&Json::Num(0.0)) && level.accepts(&Json::Num(10.0)));
+        assert!(!level.accepts(&Json::Num(-1.0)) && !level.accepts(&Json::Bool(true)));
     }
 }
