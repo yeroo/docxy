@@ -1461,6 +1461,7 @@ fn prefs() -> Prefs {
         ask_on_close: false,
         autorecover_minutes: 10,
         keep_drafts: true,
+        agent_control: true,
         edit_opts: gridcore::options::EditOptions::default(),
         custom_lists: Vec::new(),
         autocorrect: String::new(),

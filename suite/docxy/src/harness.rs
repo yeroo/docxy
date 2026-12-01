@@ -376,7 +376,7 @@ pub fn attach(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let link = crate::control::attach_with_dispatch(
+    let mut link = crate::control::attach_with_dispatch(
         server,
         rx,
         window,
@@ -384,6 +384,7 @@ pub fn attach(
         dispatch,
         hit_tests_rendered_frame,
     );
+    link.harness = true;
     // The registry owns the link for the run: the harness surface must not
     // die with the window that attached it (#587 r1 M4). The harness flag
     // itself is set on every built view by the window-opening path.
@@ -587,7 +588,7 @@ fn doc_save_format(path: &Path, html_ok: bool) -> Result<&'static str, String> {
 /// the format's extension appended, as Word's Save As does (`notes.txt` as
 /// docx is `notes.txt.docx`, #807). A document name holding a character
 /// Word refuses is refused with [`DOC_BAD_NAME`] before anything else.
-fn save_as_target(
+pub(crate) fn save_as_target(
     kind: crate::Kind,
     base: Option<&Path>,
     opened: Option<&Path>,
@@ -5179,6 +5180,7 @@ fn closes_menu(verb: &str, args: &Json) -> bool {
             | "ask-on-close"
             | "autorecover"
             | "keep-drafts"
+            | "agent-control"
             | "user-name"
             | "autocorrect"
             | "trusted-clear"
@@ -5559,6 +5561,7 @@ fn state(app: &crate::Docxy, window: &Window, cx: &App) -> Json {
             Json::Num(f64::from(app.autorecover_minutes)),
         ),
         ("keep_drafts", Json::Bool(app.keep_drafts)),
+        ("agent_control", Json::Bool(app.agent_control)),
         ("user_name", Json::Str(app.user_name.clone())),
         ("user_initials", Json::Str(app.user_initials.clone())),
         ("sheet_editing", sheet_editing_json(&app.edit_opts)),
@@ -7476,6 +7479,15 @@ fn dispatch_verb(
             app.set_keep_drafts(*on, cx);
             Done::ok(state(app, window, cx))
         }
+        // Settings' "Allow control by agents (MCP)" (#2327). The harness's
+        // own server ignores it: only the setting changes.
+        "agent-control" => {
+            let Some(Json::Bool(on)) = args.get("on") else {
+                return Err("'on' must be a boolean".into());
+            };
+            app.set_agent_control(*on, window, cx);
+            Done::ok(state(app, window, cx))
+        }
         // Settings' User name... row (#620): opens its dialog on the active
         // tab's stack, or the app's own with no document open (#1027), which
         // `dialog-set` and `dialog-click` then drive.
@@ -9120,11 +9132,12 @@ fn dispatch_verb(
                 input: Vec::new(),
                 wm_char: WmChar::Off,
                 retry: None,
+                pending: None,
             })
         }
 
-        other => match app.dispatch_project(other, args, window, cx) {
-            Some(result) => result.and_then(Done::ok),
+        other => match app.dispatch_control(other, args, window, cx) {
+            Some(result) => result.and_then(Done::of),
             None => Err(format!("unknown verb '{other}'")),
         },
     }

@@ -1,0 +1,162 @@
+//! The suite-level verbs' decisions (#2327), without a window.
+use super::*;
+use core::prelude::v1::test;
+
+fn word(title: &str) -> DocTab {
+    blank_docx_tab(title)
+}
+
+fn sheet(title: &str) -> DocTab {
+    let mut tab = blank_docx_tab(title);
+    tab.kind = Kind::Xlsx;
+    tab.surface = new_sheet_surface();
+    tab
+}
+
+/// A scratch directory, removed when dropped.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("suite-control-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Scratch(dir)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn tabs_list_rows_name_kind_title_path_dirty_and_active() {
+    let mut tabs = vec![
+        word("Notes.docx"),
+        sheet("Book1.xlsx"),
+        new_project_tab("Project1"),
+    ];
+    tabs[0].path = Some(PathBuf::from("/tmp/Notes.docx"));
+    tabs[1].dirty = true;
+    let mut mail = word("Inbox");
+    mail.kind = Kind::Look;
+    mail.surface = Surface::Placeholder;
+    tabs.push(mail);
+    let list = tabs_list(&tabs, 1);
+    assert_eq!(list.get("active").and_then(Json::as_usize), Some(1));
+    let rows = list.get("tabs").and_then(Json::as_array).unwrap();
+    let kinds: Vec<&str> = rows.iter().map(|r| r.get_str("kind").unwrap()).collect();
+    assert_eq!(kinds, ["word", "sheet", "project", "mail"]);
+    assert_eq!(rows[0].get_str("path"), Some("/tmp/Notes.docx"));
+    assert_eq!(rows[1].get("path"), Some(&Json::Null));
+    assert_eq!(rows[1].get("dirty").and_then(Json::as_bool), Some(true));
+    assert_eq!(rows[1].get("active").and_then(Json::as_bool), Some(true));
+    assert_eq!(rows[0].get("active").and_then(Json::as_bool), Some(false));
+    assert_eq!(
+        rows[3].get("placeholder").and_then(Json::as_bool),
+        Some(true)
+    );
+    assert!(rows[0].get("placeholder").is_none());
+    assert_eq!(tabs_list(&[], 0).get("active"), Some(&Json::Null));
+}
+
+#[test]
+fn close_refuses_unsaved_changes_unless_discarded() {
+    let mut tab = word("Notes.docx");
+    assert_eq!(close_check(&tab, false), Ok(()));
+    tab.dirty = true;
+    assert_eq!(close_check(&tab, false), Err(CLOSE_DIRTY.into()));
+    assert_eq!(close_check(&tab, true), Ok(()));
+    // Under its own dialog it waits, discard or not.
+    let d = crate::reopen_dialog(Path::new("/tmp/Notes.docx"), OpenMode::Normal);
+    tab.dialogs.push(d);
+    assert_eq!(
+        close_check(&tab, true),
+        Err(crate::close::CLOSE_DIALOG_FIRST.into())
+    );
+}
+
+#[test]
+fn save_needs_a_name_where_save_would_ask_for_one() {
+    let dir = Scratch::new("save");
+    let mut tab = word("Notes.docx");
+    assert_eq!(save_check(&tab), Err(SAVE_NEEDS_NAME.into()), "never saved");
+    let path = dir.0.join("Notes.docx");
+    tab.path = Some(path.clone());
+    assert_eq!(save_check(&tab), Ok(path.clone()));
+    tab.access.read_only = true;
+    assert_eq!(save_check(&tab), Err(SAVE_NEEDS_NAME.into()), "read-only");
+    tab.access.read_only = false;
+    tab.access.protected = true;
+    assert_eq!(save_check(&tab), Err(tab.access.locked_status().into()));
+    let mut help = word("Help");
+    help.kind = Kind::Help;
+    assert_eq!(save_check(&help), Err(NOTHING_TO_SAVE.into()));
+}
+
+#[test]
+fn save_as_refuses_an_existing_file_unless_replaced() {
+    let dir = Scratch::new("save-as");
+    let mut tab = sheet("Book1.xlsx");
+    let other = dir.0.join("Other.xlsx");
+    std::fs::write(&other, b"x").unwrap();
+    let e = save_as_check(&tab, &other.to_string_lossy(), false).unwrap_err();
+    assert!(e.contains("exists") && e.contains("replace"), "{e}");
+    assert_eq!(
+        save_as_check(&tab, &other.to_string_lossy(), true),
+        Ok(other.clone())
+    );
+    // A relative path needs the tab's folder.
+    assert!(save_as_check(&tab, "Rel.xlsx", false).is_err());
+    // The tab's own file is no other file.
+    tab.path = Some(other.clone());
+    assert_eq!(save_as_check(&tab, "Other.xlsx", false), Ok(other.clone()));
+    let new = dir.0.join("New.xlsx");
+    assert_eq!(save_as_check(&tab, "New.xlsx", false), Ok(new));
+    // A Word document is not saved as a workbook.
+    assert!(save_as_check(&word("Notes.docx"), &other.to_string_lossy(), true).is_err());
+}
+
+#[test]
+fn kinds_are_named_as_tabs_list_names_them() {
+    assert_eq!(kind_name(Kind::Docx), "word");
+    assert_eq!(kind_name(Kind::Xlsx), "sheet");
+    assert_eq!(kind_name(Kind::Look), "mail");
+    assert_eq!(
+        kind_name(Kind::Ext(crate::ext_kinds::ExtId::intern("fixture"))),
+        "fixture"
+    );
+}
+
+#[test]
+fn agent_control_decides_the_normal_server_and_never_the_harnesss() {
+    use crate::control::control_wanted;
+    assert!(control_wanted(false, true));
+    assert!(!control_wanted(false, false));
+    assert!(
+        control_wanted(true, false),
+        "the harness ignores the setting"
+    );
+    assert!(control_wanted(true, true));
+}
+
+#[test]
+fn agent_control_is_on_until_a_saved_session_turns_it_off() {
+    use crate::control::saved_agent_control;
+    let dir = Scratch::new("agent-setting");
+    assert!(saved_agent_control(&dir.0), "no session yet");
+    let path = session_path_in(&dir.0);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, br#"{"tabs":[],"active":0}"#).unwrap();
+    assert!(
+        saved_agent_control(&dir.0),
+        "a session from before the setting"
+    );
+    std::fs::write(&path, br#"{"tabs":[],"active":0,"agent_control":false}"#).unwrap();
+    assert!(!saved_agent_control(&dir.0));
+    std::fs::write(&path, b"not json").unwrap();
+    assert!(saved_agent_control(&dir.0), "an unreadable session");
+    assert!(Session::default().agent_control);
+}

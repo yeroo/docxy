@@ -85,6 +85,8 @@ pub(crate) struct FixtureView {
     pub(crate) hold: Cell<bool>,
     /// How many times the suite asked whether the tab may close (#2260).
     pub(crate) may_close_calls: Cell<usize>,
+    /// How many times control's `fixture.mark` marked it (#2327).
+    pub(crate) marks: Rc<Cell<usize>>,
 }
 
 impl FixtureView {
@@ -431,6 +433,35 @@ impl TabSurface for FixtureMail {
         self.pages.clone()
     }
 
+    /// The fixture namespace's verbs (#2327): `status` answers now,
+    /// `mark` from a task, as a verb with a round trip to make would.
+    fn control(
+        &self,
+        verb: &str,
+        _args: &ext::Json,
+        _window: &mut Window,
+        cx: &mut App,
+    ) -> Option<ext::ControlAnswer> {
+        let root = self.root.read(cx);
+        match verb {
+            "status" => Some(ext::ControlAnswer::Ready(Ok(status_json(Some(
+                root.marks.get(),
+            ))))),
+            "mark" => {
+                let marks = root.marks.clone();
+                let task = cx.spawn(async move |_| {
+                    marks.set(marks.get() + 1);
+                    Ok(ext::Json::obj(vec![(
+                        "marks",
+                        ext::Json::Num(marks.get() as f64),
+                    )]))
+                });
+                Some(ext::ControlAnswer::Pending(task))
+            }
+            _ => None,
+        }
+    }
+
     fn may_close(&self, window: &mut Window, cx: &mut App) -> bool {
         let root = self.root.read(cx);
         root.may_close_calls.set(root.may_close_calls.get() + 1);
@@ -447,6 +478,44 @@ impl TabSurface for FixtureMail {
 
 /// The id of the fixture's further tab kind (#2253).
 pub(crate) const KIND_ID: &str = "fixture";
+
+/// `fixture.status`'s answer: the tab's marks, or `tab: null` from the
+/// namespace's tab-less handler.
+fn status_json(marks: Option<usize>) -> ext::Json {
+    match marks {
+        Some(n) => ext::Json::obj(vec![
+            ("tab", ext::Json::Bool(true)),
+            ("marks", ext::Json::Num(n as f64)),
+        ]),
+        None => ext::Json::obj(vec![("tab", ext::Json::Null)]),
+    }
+}
+
+/// The fixture's control namespace (#2327), `fixture`: `fixture.status`
+/// reads, `fixture.mark` writes. Its Mail tabs and its own kind's answer
+/// it; with neither in front, `status` answers from the app.
+pub(crate) fn control_namespace() -> ext::ControlNamespace {
+    let empty = || {
+        ext::Json::obj(vec![
+            ("type", ext::Json::Str("object".into())),
+            ("properties", ext::Json::obj(vec![])),
+        ])
+    };
+    ext::ControlNamespace::new(
+        KIND_ID,
+        vec![
+            ext::ControlTool::new("status", "The fixture tab's marks.", empty()).read_only(),
+            ext::ControlTool::new("mark", "Mark the fixture tab once more.", empty()),
+        ],
+    )
+    .kinds([KIND_ID, "mail"])
+    .app(|verb, _args, _window, _cx| {
+        ext::ControlAnswer::Ready(match verb {
+            "status" => Ok(status_json(None)),
+            _ => Err("no fixture tab is open".into()),
+        })
+    })
+}
 
 /// The fixture kind's accent, light and dark (#2253): a purple no built-in
 /// kind uses, holding white File text at 4.5:1 and reading on the theme.
@@ -501,6 +570,7 @@ pub(crate) fn factory(ribbon: bool) -> ext::Factory {
             themes: Rc::default(),
             hold: Cell::new(false),
             may_close_calls: Cell::new(0),
+            marks: Rc::default(),
         });
         let pages = fixture_pages(cx);
         Ok(Box::new(FixtureMail { root, pages }) as Box<dyn TabSurface>)
