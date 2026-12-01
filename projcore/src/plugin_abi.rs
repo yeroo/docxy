@@ -138,9 +138,8 @@
 //! applied, and a host that gives no name looks neither symbol up. The
 //! library must work on its schema's defaults until it is called. Only one
 //! symbol of the two, or a schema that does not parse, costs the library
-//! its settings, never its formats: the host says why among its plugin
-//! errors and gives the library the Enabled switch alone, as it does a
-//! library without them.
+//! its settings, never its formats: the host says why and gives the
+//! library the Enabled switch alone, as it does a library without them.
 
 use crate::json::{Json, quote};
 use std::os::raw::c_char;

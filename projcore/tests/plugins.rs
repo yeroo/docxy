@@ -1207,6 +1207,11 @@ fn the_fixture_has_settings_and_may_be_switched_off() {
     };
     let loaded = load_plugins_for(std::slice::from_ref(&dir), Some(host));
     assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+    assert!(
+        loaded.settings_errors.is_empty(),
+        "{:?}",
+        loaded.settings_errors
+    );
     let info = &loaded.plugins[0];
     assert_eq!(info.key, "yppx_fixture");
     assert!(info.enabled);

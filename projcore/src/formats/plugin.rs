@@ -63,6 +63,9 @@ pub struct Loaded {
     /// The libraries with settings (#2328), switched off or not, in load
     /// order.
     pub settings: Vec<Arc<PluginSettings>>,
+    /// Why a loaded library's settings could not be read
+    /// (`"<path>: <why>"`): it loaded without them (#2328).
+    pub settings_errors: Vec<String>,
 }
 
 /// A loaded library, for `app-info`.
@@ -129,8 +132,8 @@ pub fn load_plugins_for(dirs: &[PathBuf], host: Option<Host>) -> Loaded {
 /// [`PluginInfo`] says `enabled: false`, and it is among
 /// [`Loaded::settings`]), but its formats and UI are not registered.
 /// A library's settings that cannot be read (one symbol of the two, a schema
-/// that does not parse) are said among the errors; the library loads
-/// without them.
+/// that does not parse) are said in [`Loaded::settings_errors`]; the library
+/// loads without them.
 pub fn load_plugins_with(
     dirs: &[PathBuf],
     host: Option<Host>,
@@ -157,8 +160,8 @@ pub fn load_plugins_with(
                 Ok(mut library) => {
                     if let Some(e) = library.settings_error.take() {
                         loaded
-                            .errors
-                            .push(format!("{}: settings not loaded: {e}", path.display()));
+                            .settings_errors
+                            .push(format!("{}: {e}", path.display()));
                     }
                     loaded.settings.extend(library.settings);
                     if off(&library.info.key) {
