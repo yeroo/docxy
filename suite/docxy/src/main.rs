@@ -19813,8 +19813,6 @@ impl Docxy {
         )
     }
 
-    /// The extension page File shows now (#1923): `bs_ext` while the active
-    /// surface is the one it was chosen on and still lists it.
     /// Whether File draws its default page, the one with Settings (#2328):
     /// no extension page shown, not New (the Start screen among them) or
     /// Account, and not an Info, Export or PDF Export page that has a tab to
@@ -19832,6 +19830,8 @@ impl Docxy {
             || (self.bs_info && info))
     }
 
+    /// The extension page File shows now (#1923): `bs_ext` while the active
+    /// surface is the one it was chosen on and still lists it.
     fn shown_ext_page(&self, cx: &App) -> Option<ext::BackstagePage> {
         let (view, id) = self.bs_ext.as_ref()?;
         if self.active_ext_view() != Some(*view) {
