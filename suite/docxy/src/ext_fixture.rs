@@ -479,7 +479,7 @@ impl TabSurface for FixtureMail {
 /// The id of the fixture's further tab kind (#2253).
 pub(crate) const KIND_ID: &str = "fixture";
 
-/// `fixture.status`'s answer: the tab's marks, or `tab: null` from the
+/// `fixture.status`'s answer: the tab's marks, or `tab: false` from the
 /// namespace's tab-less handler.
 fn status_json(marks: Option<usize>) -> ext::Json {
     match marks {
@@ -487,7 +487,7 @@ fn status_json(marks: Option<usize>) -> ext::Json {
             ("tab", ext::Json::Bool(true)),
             ("marks", ext::Json::Num(n as f64)),
         ]),
-        None => ext::Json::obj(vec![("tab", ext::Json::Null)]),
+        None => ext::Json::obj(vec![("tab", ext::Json::Bool(false))]),
     }
 }
 

@@ -1,0 +1,80 @@
+# The suite's control verbs (#2327) through the harness's fallthrough to
+# the one dispatch the normal control server uses: the Word and Sheet verbs
+# edit the live tab as one undo step that the keyboard's Undo takes back,
+# the suite verbs list, make, activate and close tabs, and a namespace an
+# extension mounts (the test extension's `fixture`) answers from its tab's
+# surface, its write through a task the pump awaits. The harness keeps its
+# own `open` and `save-as`, so the control versions of those are unit
+# tests (`control_suite::tests`), as is every refusal. The instance starts
+# with one document tab; each test leaves only that one.
+ext fixture
+
+test issue 2327 Word verbs edit the live document as one undo step
+  open copy:../fixtures/basic.docx
+  call tabs.list {}
+  assert reply.tabs.1.kind is word
+  assert reply.tabs.1.active is true
+  call doc.path {}
+  assert reply.tab is 1
+  assert reply.modified is false
+  call doc.read {}
+  assert reply.start is 0
+  call doc.insert {"at":0,"text":"Agent line"}
+  call doc.path {}
+  assert reply.modified is true
+  call doc.read {"range":"0"}
+  assert reply.text is "Agent line"
+  key ctrl+z
+  call-error doc.find {} => doc.find needs a 'query'
+  call doc.find {"query":"Agent line"}
+  assert reply.count is 0
+  call doc.redo {}
+  assert reply.done is true
+  call doc.find {"query":"Agent line"}
+  assert reply.count is 1
+  call-error close {} => tab has unsaved changes
+  call close {"discard":true}
+  assert reply.closed.kind is word
+  call tabs.list {}
+  assert reply.tabs.0.kind is word
+
+test issue 2327 Sheet verbs enter cells as typing does and Undo takes them back
+  open copy:../fixtures/basic.xlsx
+  call wb.path {}
+  assert reply.tab is 1
+  call cell.set {"ref":"H20","text":"=1+2"}
+  assert reply.formula is "=1+2"
+  call cell.get {"ref":"H20"}
+  assert reply.text is 3
+  call-error doc.read {} => the active tab is not a Word document
+  key ctrl+z
+  call cell.get {"ref":"H20"}
+  assert reply.text is ""
+  call close {"discard":true}
+  call tabs.list {}
+  assert reply.tabs.0.kind is word
+
+test issue 2327 new makes a tab and an extension's namespace answers from it
+  open copy:../fixtures/basic.docx
+  call close {}
+  call new {"kind":"fixture"}
+  assert reply.kind is fixture
+  assert reply.active is true
+  call fixture.status {}
+  assert reply.tab is true
+  assert reply.marks is 0
+  call fixture.mark {}
+  assert reply.marks is 1
+  call fixture.status {}
+  assert reply.marks is 1
+  call-error fixture.nope {} => unknown verb 'fixture.nope'
+  call tab.activate {"tab":0}
+  assert reply.index is 0
+  call fixture.status {}
+  assert reply.tab is false
+  call-error fixture.mark {} => no fixture tab is open
+  call fixture.status {"tab":1}
+  assert reply.marks is 1
+  call close {"tab":1}
+  call tabs.list {}
+  assert reply.tabs.0.kind is word

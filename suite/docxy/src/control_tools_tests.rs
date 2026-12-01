@@ -213,3 +213,17 @@ fn only_mcp_and_install_skill_are_agent_modes() {
     assert_eq!(agent_mode(&args(&["file.docx"]), root, vec![]), None);
     assert_eq!(agent_mode(&args(&["--mcp", "x"]), root, vec![]), None);
 }
+
+/// `docs/suite-control.md` lists every built-in tool, with its verb.
+#[test]
+fn the_docs_list_every_tool() {
+    let docs = include_str!("../../../docs/suite-control.md");
+    for t in built_in_tools() {
+        let verb = t
+            .verb
+            .as_deref()
+            .map_or("—".to_string(), |v| format!("`{v}`"));
+        let row = format!("| `{}` | {verb} |", t.name);
+        assert!(docs.contains(&row), "docs/suite-control.md lacks {row}");
+    }
+}
