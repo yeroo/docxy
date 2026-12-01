@@ -35,7 +35,10 @@ notes here as `##` sections. The user-facing page is `docs/suite-control.md`.
 
 - Word: `DocTab::edit_with` is `with_editor`'s body (styles synced, the
   header editor or the body, `break_undo_group`, merge preview,
-  `mark_dirty` only on a change). Control wraps each edit in
+  `mark_dirty` only on a change). Control's `edit` keeps the person's caret
+  and anchor on their text (`Span`, `follow`: unchanged before the edit,
+  shifted by the block-count change after it, to the edit's start inside
+  it). Control wraps each edit in
   `Editor::one_step` (a replace is a delete and an insert to the editor) and
   refuses before editing (`refuse_doc_write`): `mark_dirty`'s
   `protected_rollback` is a backstop, not the gate. Markdown lists take
@@ -46,6 +49,10 @@ notes here as `##` sections. The user-facing page is `docs/suite-control.md`.
   sheet and range. Control reads entries with `entry_ctx` without the fixed
   decimal places (typing's `typed_ctx` has them), refuses every write while
   `SheetView::editing` is open, and ends in `DocTab::sheet_edited`.
+- Saves and a `close` without `discard` refuse while the person is typing
+  (`control_suite::typing_check`: a cell entry, a Project cell, the header
+  or footer), since the UI's save and close commit it; Don't Save drops it
+  with the rest (`close_step` commits, then discards).
 - Suite: `save`/`save-as` decide GPUI-free (`save_check`,
   `save_as_check`, the harness's `save_as_target`) and then call the
   dialog-free save functions the Save As answer feeds, with the tab made

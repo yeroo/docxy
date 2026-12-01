@@ -142,18 +142,8 @@ pub(crate) fn commit_rename_buffer(tab: &mut DocTab, idx: usize, buf: &str) -> b
     let Surface::Sheet(v) = &mut tab.surface else {
         return false;
     };
-    let old = v.pkg.workbook.sheets.get(idx).map(|s| s.name.clone());
-    // `rename_sheet` follows the refs inside the workbook (and declines a
-    // name already taken); a chart this session authored isn't in there yet,
-    // and would save pointing at a sheet name that no longer exists.
-    if !v.pkg.rename_sheet(idx, buf) {
+    if !v.rename_sheet(idx, buf) {
         return false;
-    }
-    if let Some(old) = old {
-        let new = buf.trim().to_string();
-        for c in &mut v.charts {
-            gridcore::edit::rename_sheet_in_chart(&mut c.data, &old, &new);
-        }
     }
     tab.dirty = true;
     true

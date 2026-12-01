@@ -420,8 +420,9 @@ pub(crate) fn saved_agent_control(root: &Path) -> bool {
 }
 
 /// Start the normal control server under config root `root` and attach it
-/// to the app through `window` (#2327): what the startup does, and what
-/// turning "Allow control by agents" back on does.
+/// to the app through `window` (#2327): what turning "Allow control by
+/// agents" back on does. The startup starts its server before the first
+/// window, then attaches it as this does.
 pub(crate) fn start_agent_control(
     root: &Path,
     window: &mut Window,
@@ -863,20 +864,7 @@ impl Docxy {
             }
         }
         Some(outcome.map(|(result, effect)| {
-            // What drops the tab's dialogs (an edit, a reload, a save) or
-            // moves the focus drops an open menu too (#397).
-            if effect.repaint || effect.focus.is_some() {
-                self.close_menu();
-            }
-            if let Some(i) = effect.focus {
-                self.select_tab(i, window, cx);
-            }
-            if effect.repaint {
-                cx.notify();
-            }
-            if effect.signals_activity(self.harness) {
-                ctlcore::signal_activity();
-            }
+            self.apply_effect(&effect, window, cx);
             if matches!(verb, "proj.save" | "proj.reload") {
                 self.persist(cx);
             }

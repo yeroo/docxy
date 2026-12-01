@@ -112,3 +112,16 @@ test issue 2327 doc.save saves a tab behind the one in front and leaves it in fr
   call close {}
   call tabs.list {}
   assert reply.tabs.0.kind is word
+
+test issue 2327 a save or close waits for the person's open cell entry
+  open copy:../fixtures/basic.xlsx
+  click C5
+  type half
+  call-error wb.save {} => a cell entry is open on Sheet1!C5
+  call-error save {} => a cell entry is open on Sheet1!C5
+  call-error close {} => a cell entry is open on Sheet1!C5
+  assert edit is half
+  key escape
+  call close {}
+  call tabs.list {}
+  assert reply.tabs.0.kind is word

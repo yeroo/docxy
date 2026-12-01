@@ -198,7 +198,7 @@ fn suite_specs() -> Vec<Spec> {
         )),
         destructive(spec(
             "close",
-            "Close a tab. A tab with unsaved changes is refused unless discard is true, which closes it as Don't Save does (its changes are lost, kept only as a draft when the suite keeps drafts).",
+            "Close a tab. A tab with unsaved changes is refused unless discard is true, which closes it as Don't Save does (its changes are lost; a workbook's last AutoRecover copy is kept as a draft when the suite keeps drafts).",
             vec![
                 opt_tab(),
                 (
@@ -656,9 +656,11 @@ type Group = (
     &'static [(&'static str, bool)],
 );
 
-/// Project verbs that delete: MCP's `destructiveHint`.
+/// Project verbs that delete or may write over a file: MCP's
+/// `destructiveHint`.
 fn project_destructive(verb: &str) -> bool {
-    verb.ends_with(".del") || verb == "level.clear"
+    // `proj.save` with a `path` writes over whatever file is there.
+    verb.ends_with(".del") || verb == "level.clear" || verb == "proj.save"
 }
 
 /// Every built-in tool: `suite_list`, then the suite, Word, Sheet and

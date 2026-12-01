@@ -50,8 +50,8 @@ tools keep yppxy's names under `project_` (`project_tasks` is `task.list`),
 the one exception: both serve the same table (`projctl::mcp`). Every tool
 carries MCP's `annotations`: `readOnlyHint` on reads, `destructiveHint` on
 what deletes, discards or can replace a file (`suite_save_as`,
-`word_doc_save`, `sheet_wb_save` with `replace`), so a client asks before it
-runs one.
+`word_doc_save`, `sheet_wb_save` with `replace`, `project_save` with a
+`path`), so a client asks before it runs one.
 
 Every tool takes an optional `target`: a part of a running suite's instance id
 (`suite_list`) when several run. The Word, Sheet, Project and mounted tools
@@ -143,7 +143,7 @@ focus chose).
 | `project_link` | `link.add` | — | Make task `uid` depend on task `pred` (type FS/SS/FF/SF, default FS; optional lag like "1d"). |
 | `project_unlink` | `link.del` | destructive | Remove the dependency of task `uid` on task `pred`. |
 | `project_find` | `find` | read-only | Find tasks whose name contains the query (case-insensitive). |
-| `project_save` | `proj.save` | — | Save the open project to its file (or to `path` for save-as). |
+| `project_save` | `proj.save` | destructive | Save the open project to its file (or to `path` for save-as). |
 | `project_assign_list` | `assign.list` | read-only | List resource assignments of the live schedule: every one, or those of task `uid` and/or of `resource` (a resource uid, or a name matched ignoring … |
 | `project_assign_get` | `assign.get` | read-only | Read one assignment by its own UID; pass `fields` to read any Project assignment field as shown and as a value. |
 | `project_assign_fields` | `assign.fields` | read-only | List the Project assignment field names `fields` can read on the project_assign_* tools, so a missing one is known to be unsupported rather than empty. |
@@ -196,7 +196,7 @@ The suite verbs:
 | `new` | `{kind}`: `word`, `sheet`, `project` or an extension's kind id | the new tab's row (File › New) |
 | `save` | `{tab?}` | the row; a tab Save would ask a name for (never saved, read-only, repaired, converted, an imported Word 97-2003 file) is refused: `this tab needs a name: use save-as with a "path"` |
 | `save-as` | `{tab?, path, replace?}` | the row; the type follows the extension, as Save As; a relative path is against the tab's folder; a file that exists, other than the tab's own, is refused unless `replace` |
-| `close` | `{tab?, discard?}` | `{closed: <row>}`; a tab with unsaved changes is refused (`tab has unsaved changes: save it, or pass discard: true`) unless `discard`, which is Don't Save (the draft kept when the suite keeps drafts); an extension tab that refuses to close keeps it |
+| `close` | `{tab?, discard?}` | `{closed: <row>}`; a tab with unsaved changes is refused (`tab has unsaved changes: save it, or pass discard: true`) unless `discard`, which is Don't Save (its changes are lost; a workbook's last AutoRecover copy is kept as a draft when the suite keeps drafts); an extension tab that refuses to close keeps it |
 | `window.activate` | `{token?}` | `{activated: true}`: the selected window to the front; on Linux a `token` (an activation token or startup id another process handed over, #2325) is used for it |
 | `app-info` | — | the build, the plugins and manuals |
 
@@ -216,6 +216,16 @@ A verb refuses what the UI refuses, in the UI's words, and changes nothing:
   unfinished formula, part of an array, a data-validation rule (its alert's
   title and message), an insert that would push data off the sheet, a
   `range.set` block that would run past the sheet's last row or column.
+
+`save`, `save-as`, `doc.save`, `wb.save` and a `close` without `discard`
+wait the same way while the person has a workbook's cell entry, a Project
+cell or the header or footer open: the UI's save and close would commit what
+they are typing. A Word write also waits while a new comment is being
+written (`a comment is being written: post or cancel it first`).
+
+A Word write keeps the person's caret and selection on their own text: an
+edit before them moves them with it, one after them leaves them, and one over
+them puts the caret at the edit's start.
 
 A write that changes nothing (a `range.clear` of empty cells, a rename to
 the same name) leaves the tab clean and takes no undo step. On the tab in

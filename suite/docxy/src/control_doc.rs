@@ -7,11 +7,16 @@ use crate::control::{Effect, Want, resolve_tab};
 use crate::*;
 use ctlcore::json::Json;
 use docxcore::agent;
+use docxcore::editor::Caret;
 
 /// What a write verb says while the header or footer is open for editing:
 /// the keys go to it, so an edit or undo of the body would land where the
 /// person is not looking.
 pub(crate) const HF_OPEN: &str = "the header or footer is being edited: close it first";
+
+/// What a write verb says while a new comment is being written: the bar
+/// comments on the selection, which an edit would move.
+pub(crate) const COMMENT_OPEN: &str = "a comment is being written: post or cancel it first";
 
 /// What a write verb says on a document that is still being converted.
 const PENDING: &str = "this document has not been converted yet: open its tab first";
@@ -104,6 +109,9 @@ pub(crate) fn refuse_doc_write(tab: &DocTab, policy: DocPolicy) -> Result<(), St
     }
     if tab.hf_edit.is_some() {
         return Err(HF_OPEN.into());
+    }
+    if tab.comment_draft.is_some() {
+        return Err(COMMENT_OPEN.into());
     }
     if let Some(d) = tab.dialogs.top().filter(|_| tab.dialogs.modal_open()) {
         return Err(format!("a dialog is open: {}", d.title));
@@ -387,11 +395,11 @@ fn write(tab: &mut DocTab, verb: &str, args: &Json) -> Result<(Json, Effect), St
                 // Checked before the package gains a list or a style.
                 agent::validate_replace_range(&editor(tab).doc, start, end)?;
                 let blocks = markdown_blocks(tab, text)?;
-                edit(tab, "Replace", |ed| {
+                edit(tab, "Replace", Span::replacing(start, end), |ed| {
                     agent::replace_range_blocks(ed, start, end, blocks).map(|r| r.0)
                 })?
             } else {
-                edit(tab, "Replace", |ed| {
+                edit(tab, "Replace", Span::replacing(start, end), |ed| {
                     agent::replace_range(ed, start, end, text).map(|r| r.0)
                 })?
             };
@@ -411,22 +419,27 @@ fn write(tab: &mut DocTab, verb: &str, args: &Json) -> Result<(Json, Effect), St
             if flag(args, "markdown") {
                 agent::validate_insert_at(&editor(tab).doc, at)?;
                 let blocks = markdown_blocks(tab, text)?;
-                edit(tab, "Insert", |ed| agent::insert_blocks(ed, at, blocks))?;
+                edit(tab, "Insert", Span::inserting(at), |ed| {
+                    agent::insert_blocks(ed, at, blocks)
+                })?;
             } else {
-                edit(tab, "Insert", |ed| agent::insert(ed, at, text))?;
+                edit(tab, "Insert", Span::inserting(at), |ed| {
+                    agent::insert(ed, at, text)
+                })?;
             }
             Ok((Json::obj(vec![("total", total(tab))]), edited()))
         }
         "doc.append" => {
             let text = args.get_str("text").ok_or("doc.append needs 'text'")?;
+            let end = Span::inserting(editor(tab).doc.content_block_count());
             if flag(args, "markdown") {
                 let blocks = markdown_blocks(tab, text)?;
-                edit(tab, "Insert", |ed| {
+                edit(tab, "Insert", end, |ed| {
                     agent::append_blocks(ed, blocks);
                     Ok(())
                 })?;
             } else {
-                edit(tab, "Insert", |ed| {
+                edit(tab, "Insert", end, |ed| {
                     agent::append(ed, text);
                     Ok(())
                 })?;
@@ -468,7 +481,7 @@ fn write(tab: &mut DocTab, verb: &str, args: &Json) -> Result<(Json, Effect), St
             let end = args.get_usize("end").unwrap_or(start);
             let patch = args.get("patch").ok_or("doc.format needs a 'patch'")?;
             let patch = agent::RunPatch::parse(&patch_pairs(patch)?)?;
-            let formatted = edit(tab, "Font", |ed| {
+            let formatted = edit(tab, "Font", Span::KEEPS_TEXT, |ed| {
                 agent::format_range(ed, start, end, &patch)
             })?;
             Ok((
@@ -487,7 +500,7 @@ fn write(tab: &mut DocTab, verb: &str, args: &Json) -> Result<(Json, Effect), St
             if let (Some(s), Some(pkg)) = (style.filter(|s| *s != "Normal"), tab.pkg.as_mut()) {
                 pkg.ensure_styles(&[s]);
             }
-            let styled = edit(tab, "Style", |ed| {
+            let styled = edit(tab, "Style", Span::KEEPS_TEXT, |ed| {
                 agent::set_style_range(ed, start, end, style, align)
             })?;
             Ok((
@@ -513,24 +526,91 @@ fn write(tab: &mut DocTab, verb: &str, args: &Json) -> Result<(Json, Effect), St
     }
 }
 
+/// Where an edit lands among the top-level blocks as they were before it:
+/// the caret and selection the person had follow it ([`follow`]).
+#[derive(Clone, Copy, Debug)]
+struct Span {
+    /// The first block it replaces, or the one it inserts before.
+    start: usize,
+    /// How many blocks it replaces.
+    replaced: usize,
+    /// Whether text moves: a format or style change leaves every block
+    /// and offset where it was.
+    moves_text: bool,
+}
+
+impl Span {
+    const KEEPS_TEXT: Span = Span {
+        start: 0,
+        replaced: 0,
+        moves_text: false,
+    };
+
+    fn replacing(start: usize, end: usize) -> Self {
+        Span {
+            start,
+            replaced: end.saturating_sub(start) + 1,
+            moves_text: true,
+        }
+    }
+
+    fn inserting(at: usize) -> Self {
+        Span {
+            start: at,
+            replaced: 0,
+            moves_text: true,
+        }
+    }
+}
+
+/// Where `c` is after an edit over `span` that changed the block count by
+/// `delta`: in place before it, moved by `delta` after it, and `None` inside
+/// the blocks it replaced.
+fn follow(c: &Caret, span: Span, delta: isize) -> Option<Caret> {
+    let block = *c.path.first()?;
+    if !span.moves_text || block < span.start {
+        return Some(c.clone());
+    }
+    if block >= span.start + span.replaced {
+        let mut moved = c.clone();
+        moved.path[0] = block.checked_add_signed(delta)?;
+        return Some(moved);
+    }
+    None
+}
+
 /// Run `f` on the body editor as one host edit ([`DocTab::edit_with`]) and
 /// one undo step named `name` ([`Editor::one_step`]: a replace is a delete
 /// and an insert to the editor): the tab turns dirty only when it
-/// succeeds. The caret is put back inside the document, a selection the
-/// edit moved under dropped.
+/// succeeds. The person's caret and selection stay on their text: the
+/// agent's edit moves them only as far as the blocks before them moved
+/// ([`follow`]); one inside the replaced blocks goes to the edit's start,
+/// with no selection.
 fn edit<R>(
     tab: &mut DocTab,
     name: &str,
+    span: Span,
     f: impl FnOnce(&mut Editor) -> Result<R, String>,
 ) -> Result<R, String> {
     tab.edit_with(|ed| {
+        let before = ed.doc.content_block_count();
+        let (caret, anchor) = (ed.caret.clone(), ed.anchor.clone());
         let mut out = Err(String::new());
         ed.one_step(name, |ed| out = f(ed));
-        if out.is_ok() {
-            ed.clear_selection();
-            ed.clamp();
-        }
         let ok = out.is_ok();
+        if ok {
+            let delta = ed.doc.content_block_count() as isize - before as isize;
+            let caret = follow(&caret, span, delta);
+            let anchor = anchor.map(|a| follow(&a, span, delta));
+            match (caret, anchor) {
+                (Some(c), None) => (ed.caret, ed.anchor) = (c, None),
+                (Some(c), Some(Some(a))) => (ed.caret, ed.anchor) = (c, Some(a)),
+                _ => (ed.caret, ed.anchor) = (Caret::top(span.start, 0), None),
+            }
+            ed.clamp();
+        } else {
+            (ed.caret, ed.anchor) = (caret, anchor);
+        }
         (out, ok)
     })
     .unwrap_or_else(|| Err("that tab is not a document".into()))

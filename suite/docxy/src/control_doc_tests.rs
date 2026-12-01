@@ -279,3 +279,64 @@ fn the_header_editor_a_dialog_and_track_changes_refuse_in_the_uis_words() {
     assert_eq!(texts(&tabs[0]).len(), 3, "nothing was written");
     assert!(!tabs[0].dirty);
 }
+
+fn ed_mut(tab: &mut DocTab) -> &mut Editor {
+    let Surface::Doc(ed) = &mut tab.surface else {
+        panic!("a document")
+    };
+    ed
+}
+
+/// The person's caret and selection stay on their own text: an edit
+/// before them moves them with it, one after or a format leaves them, one
+/// over them puts the caret at the edit's start.
+#[test]
+fn the_persons_caret_and_selection_stay_on_their_text() {
+    let mut tabs = vec![word()];
+    // "Gamma" is block 2: the caret after "Gam", the selection "am".
+    ed_mut(&mut tabs[0]).caret = Caret::top(2, 3);
+    ed_mut(&mut tabs[0]).anchor = Some(Caret::top(2, 1));
+    call(&mut tabs, "doc.insert", r#"{"at":0,"text":"New\nNewer"}"#).unwrap();
+    assert_eq!(editor(&tabs[0]).caret, Caret::top(4, 3));
+    assert_eq!(editor(&tabs[0]).anchor, Some(Caret::top(4, 1)));
+    assert_eq!(texts(&tabs[0])[4], "Gamma");
+    call(&mut tabs, "doc.append", r#"{"text":"Last"}"#).unwrap();
+    call(
+        &mut tabs,
+        "doc.format",
+        r#"{"start":0,"end":5,"patch":{"bold":true}}"#,
+    )
+    .unwrap();
+    call(
+        &mut tabs,
+        "doc.replace-range",
+        r#"{"start":0,"text":"Top"}"#,
+    )
+    .unwrap();
+    assert_eq!(editor(&tabs[0]).caret, Caret::top(4, 3), "edits elsewhere");
+    assert_eq!(editor(&tabs[0]).anchor, Some(Caret::top(4, 1)));
+    // An edit over the selection: the caret goes to its start, no selection.
+    call(
+        &mut tabs,
+        "doc.replace-range",
+        r#"{"start":3,"end":4,"text":"Over"}"#,
+    )
+    .unwrap();
+    assert_eq!(editor(&tabs[0]).caret, Caret::top(3, 0));
+    assert_eq!(editor(&tabs[0]).anchor, None);
+}
+
+#[test]
+fn a_comment_being_written_refuses_writes() {
+    let mut tabs = vec![word()];
+    tabs[0].comment_draft = Some(CommentDraft {
+        text: "Half a thought".into(),
+        caret: 4,
+        sel: false,
+        len: 14,
+    });
+    let e = call(&mut tabs, "doc.insert", r#"{"at":0,"text":"x"}"#).unwrap_err();
+    assert_eq!(e, COMMENT_OPEN);
+    assert!(!tabs[0].dirty);
+    call(&mut tabs, "doc.read", "{}").unwrap();
+}

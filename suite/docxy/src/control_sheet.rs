@@ -1,9 +1,10 @@
 //! Sheet control verbs over live workbook tabs (#2327): terminal xlsxy's
 //! names and reply shapes, through the suite's own edit paths. An entry is
 //! checked as a typed one is ([`SheetView::checked_entry`], the cell's
-//! data-validation rule after it), lands as one undo step
-//! (`push_undo_*`), and ends in [`DocTab::sheet_edited`], as the grid's
-//! commits do. GPUI-free: the host applies the [`Effect`].
+//! data-validation rule after it), lands as one undo step (`push_undo_*`;
+//! a sheet rename takes none, as the rename bar's takes none), and ends in
+//! [`DocTab::sheet_edited`], as the grid's commits do. GPUI-free: the host
+//! applies the [`Effect`].
 use crate::control::{Effect, Want, resolve_tab};
 use crate::*;
 use ctlcore::json::Json;
@@ -122,7 +123,15 @@ pub(crate) fn refuse_sheet_write(tab: &DocTab) -> Result<(), String> {
     if let Some(d) = tab.dialogs.top().filter(|_| tab.dialogs.modal_open()) {
         return Err(format!("a dialog is open: {}", d.title));
     }
-    let v = view(tab);
+    refuse_open_entry(tab)
+}
+
+/// Why a workbook waits for the person: a cell entry is open, which a
+/// write would throw away and a save or close would commit for them.
+pub(crate) fn refuse_open_entry(tab: &DocTab) -> Result<(), String> {
+    let Surface::Sheet(v) = &tab.surface else {
+        return Ok(());
+    };
     if v.editing.is_some() {
         let (s, r, c) = v.edit_origin.unwrap_or((v.active, v.sel.0, v.sel.1));
         let sheet = v.pkg.workbook.sheets.get(s).map_or("", |s| s.name.as_str());
@@ -357,7 +366,8 @@ fn comment_list(v: &SheetView) -> Json {
 /// What a write did.
 struct Written {
     json: Json,
-    /// Something changed: the tab turns dirty and an undo step was taken.
+    /// Something changed: the tab turns dirty (and, but for a sheet
+    /// rename, an undo step was taken).
     changed: bool,
     /// The sheets were added to, removed or renumbered: the grid state
     /// the view kept beside them goes, as the sheet tabs' own commands
@@ -621,17 +631,7 @@ fn structural(v: &mut SheetView, verb: &str, args: &Json) -> Result<Json, String
 /// ([`crate::close::commit_rename_buffer`]'s rename): formulas and charts
 /// follow. False when another sheet has the name.
 fn rename_sheet(v: &mut SheetView, si: usize, name: &str) -> bool {
-    let old = v.pkg.workbook.sheets.get(si).map(|s| s.name.clone());
-    if !v.pkg.rename_sheet(si, name) {
-        return false;
-    }
-    if let Some(old) = old {
-        let new = name.trim().to_string();
-        for c in &mut v.charts {
-            gridcore::edit::rename_sheet_in_chart(&mut c.data, &old, &new);
-        }
-    }
-    true
+    v.rename_sheet(si, name)
 }
 
 // ---- arguments and JSON -----------------------------------------------------

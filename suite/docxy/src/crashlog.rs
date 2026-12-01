@@ -298,14 +298,17 @@ mod tests {
     #[test]
     fn a_startup_entry_is_written_without_a_backtrace() {
         let root = Scratch::new();
-        startup(&root.0, "docxy: Project control unavailable: denied");
+        startup(&root.0, "docxy: control by agents is unavailable: denied");
         let log = std::fs::read_to_string(log_path(&root.0)).unwrap();
         assert!(log.starts_with("=== startup "), "{log}");
         assert!(
             log.contains(&format!("pid {}", std::process::id())),
             "{log}"
         );
-        assert!(log.contains("Project control unavailable: denied"), "{log}");
+        assert!(
+            log.contains("control by agents is unavailable: denied"),
+            "{log}"
+        );
         assert!(!log.contains("backtrace:"), "{log}");
     }
 

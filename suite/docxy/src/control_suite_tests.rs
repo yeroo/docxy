@@ -148,3 +148,43 @@ fn agent_control_is_on_until_a_saved_session_turns_it_off() {
     assert!(saved_agent_control(&dir.0), "an unreadable session");
     assert!(Session::default().agent_control);
 }
+
+/// A save or a close that keeps work waits while the person types: the
+/// UI's would commit it for them.
+#[test]
+fn saves_and_closes_wait_for_what_the_person_is_typing() {
+    // A workbook's cell entry, on a clean tab: refused, unless discarded.
+    let mut book = sheet("Book1.xlsx");
+    if let Surface::Sheet(v) = &mut book.surface {
+        v.editing = Some("half".into());
+        v.edit_origin = Some((0, 4, 2));
+    }
+    let e = typing_check(&book).unwrap_err();
+    assert_eq!(
+        e,
+        "a cell entry is open on Sheet1!C5: finish or cancel it first"
+    );
+    assert_eq!(close_check(&book, false), Err(e));
+    assert_eq!(close_check(&book, true), Ok(()));
+    // A Project cell.
+    let mut plan = crate::project_tab_from_path(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../uiharness/fixtures/gantt-indent.xml"),
+    );
+    if let Surface::Project(v) = &mut plan.surface {
+        v.col = crate::COL_NAME;
+        v.open_cell(Some("Pending")).unwrap();
+    }
+    assert_eq!(typing_check(&plan), Err(PROJECT_CELL_OPEN.into()));
+    // The header or footer.
+    let mut doc = word("Notes.docx");
+    assert_eq!(typing_check(&doc), Ok(()));
+    doc.hf_edit = Some(HfEdit {
+        editor: Editor::new(empty_doc()),
+        part_name: "word/header1.xml".into(),
+        is_header: true,
+        section: 0,
+        variant: docxcore::package::HeaderVariant::Default,
+        show_text: true,
+    });
+    assert_eq!(typing_check(&doc), Err(crate::control_doc::HF_OPEN.into()));
+}

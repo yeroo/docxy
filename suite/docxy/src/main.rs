@@ -3399,6 +3399,26 @@ impl SheetView {
         self.delete_comment_at((self.active, self.sel.0, self.sel.1));
     }
 
+    /// Rename sheet `idx` to `name` (trimmed), as the sheet tab's rename
+    /// does: `SheetPackage::rename_sheet` follows the refs inside the
+    /// workbook (and declines a name already taken); a chart this session
+    /// authored isn't in there yet, and would save pointing at a sheet name
+    /// that no longer exists, so it follows here. False when declined.
+    /// The rename bar and control's `sheet.rename` (#2327) both call it.
+    fn rename_sheet(&mut self, idx: usize, name: &str) -> bool {
+        let old = self.pkg.workbook.sheets.get(idx).map(|s| s.name.clone());
+        if !self.pkg.rename_sheet(idx, name) {
+            return false;
+        }
+        if let Some(old) = old {
+            let new = name.trim().to_string();
+            for c in &mut self.charts {
+                gridcore::edit::rename_sheet_in_chart(&mut c.data, &old, &new);
+            }
+        }
+        true
+    }
+
     /// Add sheet `name` (its part, relationship and `<sheet>` element, as
     /// [`gridcore::xlsx::SheetPackage::add_sheet`] does) as one undo step,
     /// and switch to it. Returns its index.
@@ -55415,7 +55435,7 @@ pub fn run(extensions: ext::Extensions) {
         match harness::start(&config_root(), false) {
             Ok(pair) => Some(pair),
             Err(e) => {
-                let msg = format!("docxy: Project control unavailable: {e}");
+                let msg = format!("docxy: control by agents is unavailable: {e}");
                 eprintln!("{msg}");
                 crashlog::startup(&config_root(), &msg);
                 None

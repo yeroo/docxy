@@ -90,6 +90,24 @@ fn any_tab(tabs: &[DocTab], active: usize, arg: Option<&Json>) -> Result<usize, 
     }
 }
 
+/// What a save or a `close` without `discard` says on a Project whose
+/// cell the person is editing.
+pub(crate) const PROJECT_CELL_OPEN: &str =
+    "a Project cell is being edited: finish or cancel it first";
+
+/// Why a save or a `close` without `discard` waits for the person: the
+/// UI's save and close commit what they are typing (a workbook's cell
+/// entry, a Project cell, the header or footer), which an agent must not
+/// do for them. The write verbs refuse in the same words.
+pub(crate) fn typing_check(tab: &DocTab) -> Result<(), String> {
+    match &tab.surface {
+        Surface::Sheet(_) => crate::control_sheet::refuse_open_entry(tab),
+        Surface::Project(v) if v.cell.is_some() => Err(PROJECT_CELL_OPEN.into()),
+        Surface::Doc(_) if tab.hf_edit.is_some() => Err(crate::control_doc::HF_OPEN.into()),
+        _ => Ok(()),
+    }
+}
+
 /// Whether `close` may close `tab`: never under its own dialog, and a tab
 /// with unsaved changes only with `discard`.
 pub(crate) fn close_check(tab: &DocTab, discard: bool) -> Result<(), String> {
@@ -98,6 +116,11 @@ pub(crate) fn close_check(tab: &DocTab, discard: bool) -> Result<(), String> {
     }
     if tab.dirty && !discard {
         return Err(CLOSE_DIRTY.into());
+    }
+    // Don't Save drops what is being typed with the rest: only a close
+    // that keeps work waits for it.
+    if !discard {
+        typing_check(tab)?;
     }
     Ok(())
 }
@@ -242,8 +265,14 @@ impl Docxy {
             .map(|r| r.map(Reply::Now))
     }
 
-    /// What a Word or Sheet verb's [`Effect`] asks of the window.
-    fn apply_effect(&mut self, effect: &Effect, window: &mut Window, cx: &mut Context<Self>) {
+    /// What a verb's [`Effect`] asks of the window: Word's, Sheet's and
+    /// Project's alike.
+    pub(crate) fn apply_effect(
+        &mut self,
+        effect: &Effect,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if effect.repaint || effect.focus.is_some() {
             self.close_menu();
         }
@@ -291,6 +320,7 @@ impl Docxy {
             }
             "save" => {
                 let i = any_tab(&self.tabs, self.active, args.get("tab"))?;
+                typing_check(&self.tabs[i])?;
                 let target = save_check(&self.tabs[i])?;
                 self.save_tab_to(i, &target, window, cx)?;
                 Ok(tab_row(&self.tabs, i, self.active))
@@ -299,6 +329,7 @@ impl Docxy {
                 let i = any_tab(&self.tabs, self.active, args.get("tab"))?;
                 let raw = args.get_str("path").ok_or("save-as needs a 'path'")?;
                 let replace = args.get("replace").and_then(Json::as_bool).unwrap_or(false);
+                typing_check(&self.tabs[i])?;
                 let target = save_as_check(&self.tabs[i], raw, replace)?;
                 self.save_tab_to(i, &target, window, cx)?;
                 Ok(tab_row(&self.tabs, i, self.active))
@@ -439,6 +470,7 @@ impl Docxy {
         cx: &mut Context<Self>,
     ) -> Result<Json, String> {
         let i = resolve_tab(&self.tabs, self.active, args.get("tab"), want)?;
+        typing_check(&self.tabs[i])?;
         let target = match args.get("path") {
             Some(Json::Str(raw)) => {
                 let replace = args.get("replace").and_then(Json::as_bool).unwrap_or(false);
