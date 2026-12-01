@@ -651,8 +651,10 @@ pub type Factory = Rc<dyn Fn(&mut App) -> Result<Box<dyn TabSurface>, String>>;
 /// that opens a tab drawn by `factory`'s surface, exactly as a Mail tab is
 /// (its ribbon, File pages, [`CloseTab`], [`ShowBackstagePage`], tearing off
 /// and View > Window > New Window). Its tabs are saved in the session by
-/// `id` and restored with it; a build that does not register `id` restores
-/// such a tab as a placeholder and keeps it in the session.
+/// `id` and restored with it. A build that does not register `id`, or one
+/// where the user switched it off in Settings (#2328), holds such a tab's
+/// session row instead (no tab is made) and writes it back, so a build that
+/// has it on restores it.
 ///
 /// `id` is stable (the session holds it): lowercase ASCII letters, digits,
 /// `.`, `_` and `-`, and none of the suite's own kinds (`docx`, `xlsx`,
@@ -733,7 +735,8 @@ pub type SettingsFactory = Rc<dyn Fn(&mut Window, &mut App) -> AnyView>;
 /// height in the page's scrolling column.
 ///
 /// The view is made once per window, the first time File's Settings is
-/// drawn there (never for the Start screen, File > New, Account or an
+/// drawn there (File's default page, which Info and Export fall back to
+/// without a tab of theirs; never for the Start screen, New, Account or an
 /// extension's own File page), whether or not the extension is on (off, the
 /// suite dims it):
 /// keep it light, and start no engine, sign-in or network for it. It is

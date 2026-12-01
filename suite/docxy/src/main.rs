@@ -6095,8 +6095,8 @@ struct Docxy {
     /// Shared by every window, as the control server is the app's.
     agent_control: bool,
     /// The extensions' settings views this window made (#2328), by
-    /// extension id: made the first time File is drawn here on a page that
-    /// may be its Settings (not New, Account or an extension's page).
+    /// extension id: made the first time File draws its Settings here
+    /// (`shows_settings_page`).
     ext_setting_views: std::collections::HashMap<String, AnyView>,
     /// File › Options › Advanced › Editing for every sheet tab (#672),
     /// persisted in `session.json`: the source of truth. Each `SheetView`
@@ -19815,6 +19815,23 @@ impl Docxy {
 
     /// The extension page File shows now (#1923): `bs_ext` while the active
     /// surface is the one it was chosen on and still lists it.
+    /// Whether File draws its default page, the one with Settings (#2328):
+    /// no extension page shown, not New (the Start screen among them) or
+    /// Account, and not an Info, Export or PDF Export page that has a tab to
+    /// show (each falls back to this page without one). `backstage_view`'s
+    /// branches, as conditions: keep the two in step (a `debug_assert`
+    /// there checks it).
+    fn shows_settings_page(&self, cx: &App) -> bool {
+        let tab = self.tabs.get(self.active);
+        let export = tab.is_some_and(|t| matches!(t.kind, Kind::Docx | Kind::Pdf));
+        let info = tab.is_some_and(|t| matches!(t.surface, Surface::Doc(_)));
+        !(self.shown_ext_page(cx).is_some()
+            || self.bs_new
+            || self.bs_account
+            || (self.bs_export && export)
+            || (self.bs_info && info))
+    }
+
     fn shown_ext_page(&self, cx: &App) -> Option<ext::BackstagePage> {
         let (view, id) = self.bs_ext.as_ref()?;
         if self.active_ext_view() != Some(*view) {
@@ -47855,6 +47872,10 @@ impl Docxy {
         } else if let Some(page) = self.info_page(bg, fg, dim, cx) {
             page
         } else {
+            // The default page, its Settings with it (#2328): the case
+            // `shows_settings_page` names, which `render` makes the
+            // extensions' settings views for.
+            debug_assert!(self.shows_settings_page(cx));
             let active = self.tabs.get(self.active);
             let (cur_title, cur_path) = active
                 .map(|t| {
@@ -49073,10 +49094,8 @@ impl Render for Docxy {
 
         if self.backstage {
             // The extensions' settings views (#2328), made with the window,
-            // before File's Settings page is drawn: not for New (the Start
-            // screen among them), Account or an extension's own page. Info
-            // and Export fall back to Settings without a tab to show.
-            if !(self.bs_new || self.bs_account || self.shown_ext_page(cx).is_some()) {
+            // only when File draws its default page, the one with Settings.
+            if self.shows_settings_page(cx) {
                 self.ensure_ext_setting_views(window, cx);
             }
             let backstage = self.backstage_view(bg, fg, dim, sidebar, cx);

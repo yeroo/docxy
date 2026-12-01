@@ -105,14 +105,17 @@ pub fn plugin_key(file_name: &str) -> String {
 
 /// Every format the plugins in `dirs` declare, in directory order (and file
 /// name order within one); a library that cannot be loaded is skipped. See
-/// [`load_plugins_with_errors`] for why one was.
+/// [`load_plugins_with_errors`] for why one was. Of two libraries with the
+/// same file name (in any case) in two directories, only one loads: see
+/// [`load_plugins_with`].
 pub fn load_plugins(dirs: &[PathBuf]) -> Vec<Box<dyn ProjectFormat>> {
     load_plugins_with_errors(dirs).0
 }
 
-/// [`load_plugins`], with a message for each library that was skipped
+/// [`load_plugins`], with a message for each library that did not load
 /// (`"<path>: <why>"`). A directory that does not exist is no error; the
-/// same library reached through two directories loads once.
+/// same library reached through two directories loads once, and of two with
+/// the same file name the later directory's ([`load_plugins_with`]).
 pub fn load_plugins_with_errors(dirs: &[PathBuf]) -> (Vec<Box<dyn ProjectFormat>>, Vec<String>) {
     let loaded = load_plugins_for(dirs, None);
     (loaded.formats, loaded.errors)
@@ -122,20 +125,30 @@ pub fn load_plugins_with_errors(dirs: &[PathBuf]) -> (Vec<Box<dyn ProjectFormat>
 /// target is checked for `host` first (a library targeting another version
 /// is skipped with the reason among the errors), and a library with the UI
 /// symbols is a [`UiPlugin`] too. With no host the targets are not checked
-/// and no UI loads.
+/// and no UI loads. Of two libraries with one [`plugin_key`] (the same file
+/// name, in any case, in two directories), the later directory's loads,
+/// falling back to the earlier one when it does not ([`load_plugins_with`]).
 pub fn load_plugins_for(dirs: &[PathBuf], host: Option<Host>) -> Loaded {
     load_plugins_with(dirs, host, &|_| false)
 }
 
 /// [`load_plugins_for`], leaving the libraries whose [`plugin_key`] `off`
-/// names switched off (#2328). Of two libraries with one key (the same file
-/// name in two directories), the later loads and the earlier is skipped
-/// with the reason. A library switched off is loaded and its schema read (its
-/// [`PluginInfo`] says `enabled: false`, and it is among
-/// [`Loaded::settings`]), but its formats and UI are not registered.
-/// A library's settings that cannot be read (one symbol of the two, a schema
+/// names switched off (#2328): such a library is loaded and its schema read
+/// (its [`PluginInfo`] says `enabled: false`, and it is among
+/// [`Loaded::settings`]), but its formats and UI are not registered. A
+/// library's settings that cannot be read (one symbol of the two, a schema
 /// that does not parse) are said in [`Loaded::settings_errors`]; the library
 /// loads without them.
+///
+/// One library loads per key, as a library's settings and switch are saved
+/// by key: of the libraries with one key, the last found (the later
+/// directory's) is tried first, then the one before it, until one loads, as
+/// a later directory's type took over an earlier one's when both loaded.
+/// Each that fails is said among the errors as before; each earlier one
+/// never tried is only in [`Loaded::skipped`], naming the one that loaded
+/// (shadowing is the directories' precedence, not a fault). The libraries
+/// that load register in the order they were found, so a later directory's
+/// still comes after an earlier one's.
 pub fn load_plugins_with(
     dirs: &[PathBuf],
     host: Option<Host>,
@@ -161,43 +174,46 @@ pub fn load_plugins_with(
             }
         }
     }
-    // One library per key (#2328), as its settings and its switch are
-    // saved by key: the last one found, as a later directory's type takes
-    // over an earlier one's.
-    let (paths, shadowed) = last_by_key(found);
-    for (path, why) in shadowed {
+    let chosen = choose_by_key(&found, |path| load_plugin_for(path, host));
+    for (path, why) in chosen.failed {
         loaded.errors.push(format!("{}: {why}", path.display()));
         loaded.skipped.push((path, why));
     }
-    for path in paths {
-        match load_plugin_for(&path, host) {
-            Ok(mut library) => {
-                if let Some(e) = library.settings_error.take() {
-                    loaded
-                        .settings_errors
-                        .push(format!("{}: {e}", path.display()));
-                }
-                loaded.settings.extend(library.settings);
-                if off(&library.info.key) {
-                    library.info.enabled = false;
-                } else {
-                    loaded.formats.extend(library.formats);
-                    loaded.ui.extend(library.ui);
-                }
-                loaded.plugins.push(library.info);
-            }
-            Err(e) => {
-                loaded.errors.push(format!("{}: {e}", path.display()));
-                loaded.skipped.push((path, e));
-            }
+    loaded.skipped.extend(chosen.shadowed);
+    for (path, mut library) in chosen.loaded {
+        if let Some(e) = library.settings_error.take() {
+            loaded
+                .settings_errors
+                .push(format!("{}: {e}", path.display()));
         }
+        loaded.settings.extend(library.settings);
+        if off(&library.info.key) {
+            library.info.enabled = false;
+        } else {
+            loaded.formats.extend(library.formats);
+            loaded.ui.extend(library.ui);
+        }
+        loaded.plugins.push(library.info);
     }
     loaded
 }
 
-/// `paths` in order, keeping of each [`plugin_key`] only the last (#2328);
-/// each one left out, with why: another library of its key loads instead.
-fn last_by_key(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<(PathBuf, String)>) {
+/// What [`choose_by_key`] made of the libraries found.
+struct Chosen<L> {
+    /// One per key that loaded, in the order the libraries were found.
+    loaded: Vec<(PathBuf, L)>,
+    /// Each tried that did not load, with why.
+    failed: Vec<(PathBuf, String)>,
+    /// Each earlier one of a key never tried, with the one that loaded.
+    shadowed: Vec<(PathBuf, String)>,
+}
+
+/// Loads one of each [`plugin_key`] among `found` (in the order found): the
+/// last of a key first, then the one before it, until `load` succeeds.
+fn choose_by_key<L>(
+    found: &[PathBuf],
+    mut load: impl FnMut(&Path) -> Result<L, String>,
+) -> Chosen<L> {
     let key = |p: &Path| {
         plugin_key(
             &p.file_name()
@@ -205,22 +221,52 @@ fn last_by_key(paths: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<(PathBuf, String)>) {
                 .unwrap_or_default(),
         )
     };
-    let mut kept = Vec::new();
-    let mut shadowed = Vec::new();
-    for (i, path) in paths.iter().enumerate() {
+    // Each key's candidates, as indices into `found`, keys first seen first.
+    let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
+    for (i, path) in found.iter().enumerate() {
         let k = key(path);
-        match paths[i + 1..].iter().rev().find(|later| key(later) == k) {
-            Some(later) => shadowed.push((
-                path.clone(),
-                format!(
-                    "not loaded: {} has the same key ({k}) and loads instead",
-                    later.display()
-                ),
-            )),
-            None => kept.push(path.clone()),
+        match groups.iter_mut().find(|(g, _)| *g == k) {
+            Some((_, members)) => members.push(i),
+            None => groups.push((k, vec![i])),
         }
     }
-    (kept, shadowed)
+    let mut loaded: Vec<(usize, L)> = Vec::new();
+    let mut failed = Vec::new();
+    let mut shadowed = Vec::new();
+    for (k, members) in groups {
+        let mut tried = members.iter().rev();
+        let mut winner = None;
+        for &i in tried.by_ref() {
+            match load(&found[i]) {
+                Ok(library) => {
+                    winner = Some(i);
+                    loaded.push((i, library));
+                    break;
+                }
+                Err(e) => failed.push((found[i].clone(), e)),
+            }
+        }
+        if let Some(w) = winner {
+            for &i in tried {
+                shadowed.push((
+                    found[i].clone(),
+                    format!(
+                        "not loaded: {} has the same key ({k}) and loaded instead",
+                        found[w].display()
+                    ),
+                ));
+            }
+        }
+    }
+    loaded.sort_by_key(|(i, _)| *i);
+    Chosen {
+        loaded: loaded
+            .into_iter()
+            .map(|(i, l)| (found[i].clone(), l))
+            .collect(),
+        failed,
+        shadowed,
+    }
 }
 
 /// One library [`load_plugin_for`] loaded.
@@ -425,6 +471,12 @@ fn take_buf(free: abi::FreeFn, mut buf: YppxBuf) -> Vec<u8> {
 
 /// The message for a non-zero `code` just returned.
 fn error_message(name: &str, free: abi::FreeFn, last_error: abi::LastErrorFn, code: i32) -> String {
+    format!("{name}: {}", error_text(free, last_error, code))
+}
+
+/// The library's message for a non-zero `code` just returned, without its
+/// name: `yppx_plugin_last_error`'s, else what the code means.
+fn error_text(free: abi::FreeFn, last_error: abi::LastErrorFn, code: i32) -> String {
     let mut buf = YppxBuf::empty();
     // SAFETY: an ABI call with a buffer for the plugin to fill.
     let status = unsafe { last_error(&mut buf) };
@@ -432,9 +484,9 @@ fn error_message(name: &str, free: abi::FreeFn, last_error: abi::LastErrorFn, co
     let message = String::from_utf8_lossy(&text);
     let message = message.trim();
     if status == abi::OK && !message.is_empty() {
-        format!("{name}: {message}")
+        message.to_string()
     } else {
-        format!("{name}: {} (code {code})", abi::code_name(code))
+        format!("{} (code {code})", abi::code_name(code))
     }
 }
 
@@ -783,7 +835,8 @@ impl PluginSettings {
 
     /// `yppx_settings_apply` with `values` (an object, normally
     /// [`SettingsSchema::values`]), under the lock every call into the
-    /// library takes, so it never runs inside a read or a write.
+    /// library takes, so it never runs inside a read or a write. A refusal
+    /// is the library's message alone, without its name: the host names it.
     pub fn apply(&self, values: &Json) -> Result<(), String> {
         let text = values.to_string();
         let _guard = self.plugin.lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -791,7 +844,11 @@ impl PluginSettings {
         // duration of the call.
         let code = unsafe { (self.apply)(text.as_ptr(), text.len()) };
         if code != abi::OK {
-            return Err(self.plugin.error(code));
+            return Err(error_text(
+                self.plugin.api.free,
+                self.plugin.api.last_error,
+                code,
+            ));
         }
         Ok(())
     }
@@ -1008,24 +1065,53 @@ mod tests {
     }
 
     #[test]
-    fn of_two_libraries_with_one_key_the_later_loads() {
+    fn of_libraries_with_one_key_the_last_that_loads_wins() {
         let suffix = std::env::consts::DLL_SUFFIX;
         let p = |dir: &str, name: &str| PathBuf::from(dir).join(format!("{name}{suffix}"));
-        let (kept, shadowed) = last_by_key(vec![
+        let found = vec![
             p("a", "yppx_mpp"),
             p("a", "yppx_other"),
             p("b", "Yppx_Mpp"),
             p("c", "yppx_mpp"),
-        ]);
-        assert_eq!(kept, [p("a", "yppx_other"), p("c", "yppx_mpp")]);
-        let shadowed: Vec<&Path> = shadowed.iter().map(|(p, _)| p.as_path()).collect();
-        assert_eq!(shadowed, [p("a", "yppx_mpp"), p("b", "Yppx_Mpp")]);
-        let (_, why) = &last_by_key(vec![p("a", "yppx_mpp"), p("c", "yppx_mpp")]).1[0];
+            p("c", "yppx_bad"),
+        ];
+        // `c/yppx_mpp` and `c/yppx_bad` fail: `b`'s copy of yppx_mpp loads,
+        // `a`'s is never tried, yppx_bad has no other copy.
+        let mut tried = Vec::new();
+        let chosen = choose_by_key(&found, |path| {
+            tried.push(path.to_path_buf());
+            if path.starts_with("c") {
+                Err("broken".to_string())
+            } else {
+                Ok(path.to_path_buf())
+            }
+        });
+        assert_eq!(
+            tried,
+            [
+                p("c", "yppx_mpp"),
+                p("b", "Yppx_Mpp"),
+                p("a", "yppx_other"),
+                p("c", "yppx_bad")
+            ]
+        );
+        // In the order found, not the order tried.
+        let loaded: Vec<&Path> = chosen.loaded.iter().map(|(p, _)| p.as_path()).collect();
+        assert_eq!(loaded, [p("a", "yppx_other"), p("b", "Yppx_Mpp")]);
+        let failed: Vec<&Path> = chosen.failed.iter().map(|(p, _)| p.as_path()).collect();
+        assert_eq!(failed, [p("c", "yppx_mpp"), p("c", "yppx_bad")]);
+        assert_eq!(chosen.shadowed.len(), 1);
+        let (path, why) = &chosen.shadowed[0];
+        assert_eq!(path, &p("a", "yppx_mpp"));
+        let b = p("b", "Yppx_Mpp").display().to_string();
         assert!(
-            why.contains("same key (yppx_mpp)")
-                && why.contains(&p("c", "yppx_mpp").display().to_string()),
+            why.contains("same key (yppx_mpp)") && why.contains(&b),
             "{why}"
         );
+        // Every copy failing: each said, none shadowed.
+        let chosen = choose_by_key::<()>(&found[..1], |_| Err("x".into()));
+        assert!(chosen.loaded.is_empty() && chosen.shadowed.is_empty());
+        assert_eq!(chosen.failed.len(), 1);
     }
 
     #[test]
@@ -1061,7 +1147,7 @@ mod tests {
         let e = settings
             .apply(&Json::obj(vec![("a", Json::str("fail"))]))
             .unwrap_err();
-        assert_eq!(e, "stub: internal error (code 4)");
+        assert_eq!(e, "internal error (code 4)", "no library name");
     }
 
     #[test]

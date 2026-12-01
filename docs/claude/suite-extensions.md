@@ -1150,8 +1150,10 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
   `bs-ext-enabled:<id>`, click handler `toggle_extension`), then the body at
   half opacity while off. A Rust extension's view is made once per window
   (`Docxy::ext_setting_views`) by `ensure_ext_setting_views` in `render`
-  before File draws a page that may be its Settings (not New, the Start
-  screen among them, Account or an extension's page; the factory needs the
+  while File draws its default page, the one with Settings
+  (`shows_settings_page`: not New, the Start screen among them, Account, an
+  extension's page, or an Info or Export page with a tab of its own;
+  `backstage_view`'s last branch `debug_assert`s it; the factory needs the
   window), whether or not it is on. `apply_theme` notifies them (`notify_ext_setting_views`), and they
   read `ext::suite_theme`.
 - Saved: `session.json`'s `extensions_off` (ids, an unregistered one kept)
@@ -1215,9 +1217,15 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
 
   Restarts are the ignored `uiharness/tests/ext_settings_restart.rs`. Unit
   tests are `ext_settings::tests`; `tests/ext_doc_view_api.rs` holds the API.
+- One library per plugin key (`load_plugins_with`, every loader, yppxy's
+  too): of two with the same file name (in any case) in two directories,
+  the later directory's loads, falling back to the earlier one when it does
+  not load; an earlier one never tried is only in `skipped` (app-info's
+  skipped list), not an error, as shadowing is the directories' precedence.
+  Those that load register in the order found (`choose_by_key`, pure).
 - Not done: a Restart now button for a plugin's switch; yppxy drawing or
-  applying plugin settings (it loads every plugin as before and never calls
-  apply); macOS menu-bar entries for the sections.
+  applying plugin settings (it loads plugins as the suite does, one per key,
+  and never calls apply); macOS menu-bar entries for the sections.
 
 ## Activation handed over by another process (#2325)
 

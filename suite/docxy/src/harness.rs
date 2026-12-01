@@ -1426,8 +1426,8 @@ fn ext_settings_json(app: &crate::Docxy, cx: &App) -> Json {
             let (kind, fields) = match &row.body {
                 Body::View(_) if row.id == es::MAIL_ID => ("mail", Vec::new()),
                 Body::View(_) => ("ext", Vec::new()),
-                Body::Plugin { key, schema, .. } => (
-                    "plugin",
+                Body::Plugin { key, schema, .. } => ("plugin", {
+                    let values = saved.plugin_json(key);
                     schema
                         .iter()
                         .flat_map(|s| s.fields())
@@ -1438,7 +1438,7 @@ fn ext_settings_json(app: &crate::Docxy, cx: &App) -> Json {
                                 projcore::uiplugin::SettingsKind::Text { .. } => "text",
                                 projcore::uiplugin::SettingsKind::Number { .. } => "number",
                             };
-                            let v = es::field_value(&saved, key, f);
+                            let v = f.value(values.get(&f.id));
                             Json::obj(vec![
                                 ("id", Json::Str(f.id.clone())),
                                 ("label", Json::Str(f.label.clone())),
@@ -1447,8 +1447,8 @@ fn ext_settings_json(app: &crate::Docxy, cx: &App) -> Json {
                                 ("shown", Json::Str(es::shown(f, &v))),
                             ])
                         })
-                        .collect(),
-                ),
+                        .collect()
+                }),
             };
             Json::obj(vec![
                 ("id", Json::Str(row.id.clone())),

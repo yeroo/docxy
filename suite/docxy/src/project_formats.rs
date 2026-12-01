@@ -242,9 +242,7 @@ impl Formats {
                 continue;
             }
             let values = crate::ext_settings::plugin_values(saved, s.key(), s.schema());
-            if let Err(e) = s.apply(&values) {
-                // `apply`'s message starts with the library's name already.
-                let why = e.strip_prefix(&format!("{}: ", s.name())).unwrap_or(&e);
+            if let Err(why) = s.apply(&values) {
                 self.settings_errors
                     .push(format!("{}: not applied: {why}", s.name()));
             }

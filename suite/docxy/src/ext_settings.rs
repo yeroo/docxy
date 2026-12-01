@@ -392,7 +392,7 @@ pub(crate) fn next_value(f: &SettingsField, now: &PJson, by: i32) -> Option<PJso
             } else {
                 (at - 1e-9).ceil()
             } + f64::from(by);
-            let mut n = ((base + k * step) * 1e9).round() / 1e9;
+            let mut n = round_to(base + k * step, decimals(*step).max(decimals(base)));
             if let Some(lo) = min {
                 n = n.max(*lo);
             }
@@ -403,6 +403,20 @@ pub(crate) fn next_value(f: &SettingsField, now: &PJson, by: i32) -> Option<PJso
         }
         SettingsKind::Text { .. } => None,
     }
+}
+
+/// How many decimals `x` is written with (its shortest form), at most 15.
+fn decimals(x: f64) -> i32 {
+    let text = format!("{x}");
+    text.split_once('.')
+        .map_or(0, |(_, frac)| frac.len().min(15) as i32)
+}
+
+/// `x` rounded to `places` decimals, so a sum of steps carries no float
+/// noise past the step's own precision.
+fn round_to(x: f64, places: i32) -> f64 {
+    let scale = 10f64.powi(places);
+    (x * scale).round() / scale
 }
 
 /// A field's value as its row shows it: a choice's label, a number without
@@ -507,11 +521,11 @@ impl Docxy {
         };
         let on = saved(cx).is_off(id);
         if on || matches!(row.body, Body::Plugin { .. }) {
-            self.set_extension_on(id, on, window, cx);
+            self.set_extension_on(id, on, cx);
             return Ok(());
         }
         match self.open_tabs_of(id, cx) {
-            0 => self.set_extension_on(id, false, window, cx),
+            0 => self.set_extension_on(id, false, cx),
             n => {
                 let id = crate::plugin_ui::intern(id);
                 self.active_dialogs_mut()
@@ -524,13 +538,7 @@ impl Docxy {
 
     /// Switch extension `id` on or off now, saved for the next start too.
     /// On restores its held rows into this window, as tabs at the end.
-    fn set_extension_on(
-        &mut self,
-        id: &str,
-        on: bool,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn set_extension_on(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
         cx.default_global::<State>().saved.set_on(id, on);
         if on {
             let rows = take_held(cx, id);
@@ -609,7 +617,7 @@ impl Docxy {
                 .unwrap_or(true);
         }
         if all {
-            self.set_extension_on(id, false, window, cx);
+            self.set_extension_on(id, false, cx);
         } else {
             self.set_status("Not turned off: a tab of it is still open");
             cx.notify();
@@ -704,12 +712,9 @@ impl Docxy {
         let loaded_on = formats.plugins.iter().any(|p| p.key == key && p.enabled);
         if loaded_on
             && let Some(settings) = formats.settings.iter().find(|s| s.key() == key)
-            && let Err(e) = settings.apply(&plugin_values(&saved, key, settings.schema()))
+            && let Err(why) = settings.apply(&plugin_values(&saved, key, settings.schema()))
         {
             // The plugin's message, named by its section's label.
-            let why = e
-                .strip_prefix(&format!("{}: ", settings.name()))
-                .unwrap_or(&e);
             let label = rows(cx)
                 .into_iter()
                 .find(|r| r.id == plugin_id(key))
@@ -857,12 +862,14 @@ impl Docxy {
                 .child(crate::probe(&self.probes, name))
         };
         let mut col = v_flex();
+        // The saved values read once, not once per field each frame.
+        let values = saved.plugin_json(key);
         for group in &schema.sections {
             if !group.title.is_empty() {
                 col = col.child(div().text_color(dim).mt_1().child(group.title.clone()));
             }
             for f in &group.fields {
-                let v = field_value(saved, key, f);
+                let v = f.value(values.get(&f.id));
                 let name = field_probe(key, &f.id);
                 let (k, fid) = (key.to_string(), f.id.clone());
                 let click = move |by: i32| {

@@ -1260,7 +1260,10 @@ fn the_fixture_has_settings_and_may_be_switched_off() {
     );
     let refused = Json::parse(r#"{"prefix":"fail"}"#).unwrap();
     let e = settings.apply(&schema.values(&refused)).unwrap_err();
-    assert!(e.ends_with(": the prefix 'fail' is refused"), "{e}");
+    assert_eq!(
+        e, "the prefix 'fail' is refused",
+        "the plugin's message alone"
+    );
     assert!(
         font().contains(r#""level":7"#),
         "a refusal keeps the last values"
@@ -1291,7 +1294,8 @@ fn the_fixture_has_settings_and_may_be_switched_off() {
 }
 
 /// One library per key (#2328): the fixture in two directories loads once,
-/// from the later one, and the earlier is skipped with the reason.
+/// from the later one; the earlier is skipped, said only in `skipped`
+/// (shadowing is the directories' precedence, no error).
 #[test]
 fn a_library_shadowed_by_a_later_one_of_its_key_is_skipped() {
     let first = fixture_plugin::plugin_dir("projcore-plugin-key-a");
@@ -1304,13 +1308,41 @@ fn a_library_shadowed_by_a_later_one_of_its_key_is_skipped() {
         loaded.plugins[0].path
     );
     assert_eq!(loaded.formats.len(), 1);
+    assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
+    assert_eq!(loaded.skipped.len(), 1);
+    assert!(loaded.skipped[0].0.starts_with(&first));
+    assert!(
+        loaded.skipped[0].1.contains("same key (yppx_fixture)"),
+        "{}",
+        loaded.skipped[0].1
+    );
+    let _ = std::fs::remove_dir_all(first);
+    let _ = std::fs::remove_dir_all(second);
+}
+
+/// A later copy that does not load leaves the earlier one loaded (#2328):
+/// the broken one is said among the errors, as any library that fails is.
+#[test]
+fn a_later_copy_that_does_not_load_falls_back_to_the_earlier() {
+    let first = fixture_plugin::plugin_dir("projcore-plugin-fallback-a");
+    let second =
+        std::env::temp_dir().join(format!("projcore-plugin-fallback-b-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&second);
+    std::fs::create_dir_all(&second).unwrap();
+    let broken = second.join(format!("yppx_fixture{}", std::env::consts::DLL_SUFFIX));
+    std::fs::write(&broken, b"not a library").unwrap();
+    let loaded = load_plugins_for(&[first.clone(), second.clone()], None);
+    assert_eq!(loaded.plugins.len(), 1);
+    assert!(loaded.plugins[0].path.starts_with(&first));
+    assert_eq!(loaded.formats.len(), 1);
     assert_eq!(loaded.errors.len(), 1, "{:?}", loaded.errors);
     assert!(
-        loaded.errors[0].contains("same key (yppx_fixture)"),
+        loaded.errors[0].starts_with(&broken.display().to_string()),
         "{}",
         loaded.errors[0]
     );
-    assert!(loaded.skipped[0].0.starts_with(&first));
+    assert_eq!(loaded.skipped.len(), 1);
+    assert_eq!(loaded.skipped[0].0, broken);
     let _ = std::fs::remove_dir_all(first);
     let _ = std::fs::remove_dir_all(second);
 }

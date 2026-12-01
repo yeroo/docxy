@@ -478,6 +478,19 @@ fn a_click_steps_a_fields_value() {
     assert_eq!(next_value(o, &PJson::Num(7.0), 1), Some(PJson::Num(10.0)));
     assert_eq!(next_value(o, &PJson::Num(10.0), 1), Some(PJson::Num(10.0)));
     assert_eq!(next_value(o, &PJson::Num(4.0), -1), Some(PJson::Num(1.0)));
+    // A step far below 1e-9 still moves: rounding follows the step's
+    // own decimals.
+    let tiny = SettingsSchema::parse(
+        r#"{"sections":[{"fields":[{"id":"e","label":"E","kind":"number",
+        "default":0,"min":0,"max":1,"step":0.000000000001}]}]}"#,
+    )
+    .unwrap();
+    let e = tiny.field("e").unwrap();
+    assert_eq!(next_value(e, &PJson::Num(0.0), 1), Some(PJson::Num(1e-12)));
+    assert_eq!(
+        next_value(e, &PJson::Num(2e-12), 1),
+        Some(PJson::Num(3e-12))
+    );
     assert_eq!(shown(f("mode"), &PJson::str("thorough")), "Thorough");
     assert_eq!(shown(f("level"), &PJson::Num(7.0)), "7");
     assert_eq!(shown(f("prefix"), &PJson::str("")), "(none)");
