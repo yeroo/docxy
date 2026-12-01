@@ -210,6 +210,25 @@ pub fn prop_obj(props: Vec<(&str, Json)>, required: &[&str], desc: &str) -> Json
     Json::Obj(pairs)
 }
 
+/// `tool` with MCP's tool annotations: `readOnlyHint` (the tool changes
+/// nothing) and `destructiveHint` (it deletes, discards, sends or posts, so a
+/// client asks before it runs). A tool that is not a [`Json::Obj`] comes back
+/// unchanged.
+pub fn annotate(tool: Json, read_only: bool, destructive: bool) -> Json {
+    let Json::Obj(mut pairs) = tool else {
+        return tool;
+    };
+    pairs.retain(|(k, _)| k != "annotations");
+    pairs.push((
+        "annotations".into(),
+        Json::obj(vec![
+            ("readOnlyHint", Json::Bool(read_only)),
+            ("destructiveHint", Json::Bool(destructive)),
+        ]),
+    ));
+    Json::Obj(pairs)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -386,5 +405,18 @@ mod tests {
         assert!(p.get("properties").unwrap().get("bold").is_some());
         assert_eq!(p.get("required").unwrap().to_string(), "[]");
         assert_eq!(p.get_str("description"), Some("patch desc"));
+    }
+
+    #[test]
+    fn annotate_adds_the_hints_once() {
+        let t = tool("a_b", "B.", vec![], &[]);
+        let t = annotate(t, true, false);
+        let t = annotate(t, false, true);
+        let Json::Obj(pairs) = &t else { panic!() };
+        assert_eq!(pairs.iter().filter(|(k, _)| k == "annotations").count(), 1);
+        let a = t.get("annotations").unwrap();
+        assert_eq!(a.get("readOnlyHint").and_then(Json::as_bool), Some(false));
+        assert_eq!(a.get("destructiveHint").and_then(Json::as_bool), Some(true));
+        assert_eq!(t.get_str("name"), Some("a_b"));
     }
 }
