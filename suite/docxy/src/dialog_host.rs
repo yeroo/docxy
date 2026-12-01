@@ -721,6 +721,11 @@ impl Docxy {
     /// active tab's or the app's): its backdrop covers the whole window, title bar and
     /// ribbon included. Shared by the harness and the Project control server.
     pub(crate) fn refuse_under_dialog(&self) -> Result<(), String> {
+        // A native dialog shown on the Deferred route covers the window as
+        // much (#2327).
+        if self.native_dialogs > 0 {
+            return Err(crate::native_dialog::NATIVE_DIALOG_OPEN.into());
+        }
         // A modeless dialog covers nothing (#1602).
         match self
             .active_dialogs()

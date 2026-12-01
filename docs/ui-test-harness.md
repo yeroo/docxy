@@ -114,7 +114,7 @@ The suite (harness or not) appends every panic, on any thread, to
 `<config root>/docxy/crash.log`: the sandbox for a harness instance, otherwise
 `%APPDATA%\docxy\crash.log`. The same file gets the start-up failures `main`
 otherwise only prints: the harness control server failing to start and
-"Project control unavailable". The release build has no console, so this file
+"control by agents is unavailable". The release build has no console, so this file
 is often the only place a panic shows up. An entry has a UTC timestamp, pid,
 version, thread, message, `file:line:col` and a backtrace. Past 256 KiB the log
 moves to `crash.log.1`. A stack overflow, a native or GPU access violation, an
@@ -785,6 +785,11 @@ OK, an unchecked item's tab reopens its original with status `original opened â€
 the AutoRecover copy was discarded`. The ignored desktop test
 `uiharness/tests/autorecover.rs` kills an instance after a tick and checks the
 relaunch, Document Recovery included.
+
+`call agent-control {"on":bool}` sets Settings' "Allow control by agents
+(MCP)" (#2327, on by default) and answers `state`, whose `agent_control`
+reads it back. A harness instance's own control server ignores it: only the
+setting changes, so a case checks the saved value, not the server.
 
 `call keep-drafts {"on":bool}` sets Settings' "Keep the last AutoRecovered
 version if I close without saving" (#613, on by default). With it and
@@ -1727,7 +1732,7 @@ stands for a press outside the menu (`click-cell`, `drag`, `fill-drag`,
 `focus-field`, `ribbon-click`, `title-tab`, `close-tab`, `selection-set`,
 `open`, `backstage` open and close (not `read`), `backstage-close`,
 `inspect` with `remove`,
-`theme-set`, `ask-on-close`, `autorecover`, `keep-drafts`, `user-name`,
+`theme-set`, `ask-on-close`, `autorecover`, `keep-drafts`, `agent-control`, `user-name`,
 `autocorrect`, `trusted-clear`,
 `open-draft`,
 `enable-editing`, `edit-anyway`, `close-window`, `window-new`, `window-select` and the

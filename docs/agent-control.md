@@ -15,12 +15,18 @@ This page documents docxy's verbs in full; xlsxy and yppxy follow the same
 pattern with their own verbs (see "The other editors" below and each editor's
 `SKILL.md` via `<app> install skill`).
 
-## Desktop suite: Project tabs
+## Desktop suite (Project tabs here; everything else in suite-control.md)
 
-The desktop `suite` serves Project control automatically on normal startup,
-using the same `ctlcore` protocol and the shared `projctl` editor verbs as
-`yppxy`. Startup continues if the listener cannot be created. Word and Sheet
-control verbs are not exposed by this server.
+The desktop `suite` serves control automatically on normal startup, while
+File › Options' "Allow control by agents (MCP)" is on (#2327), using the same
+`ctlcore` protocol. Startup continues if the listener cannot be created. The
+one server answers every tab: Word and Sheet tabs (terminal docxy's and
+xlsxy's verbs), the suite's own tabs, files and window, the namespaces an
+extension mounts, and Project tabs (the shared `projctl` editor verbs, as
+`yppxy`). `suite --mcp` exposes all of them as MCP tools. See
+[suite-control.md](suite-control.md) for the tools, the Word, Sheet and suite
+verbs, the setting and the mount API; this section documents the Project
+verbs.
 
 Discovery is `<config root>/suite/ctl/suite-<id>.json`, with `<id>` taken from
 `AGWINTERM_SESSION_ID` or the process ID. The config root is `DOCXY_CONFIG_DIR`
@@ -29,7 +35,8 @@ when set and non-empty, otherwise the OS config directory (normally
 state. In `--harness` mode only the isolated harness server runs; it also
 accepts the Project verbs. A harness instance ignores `AGWINTERM_SESSION_ID`
 and is always `suite-<pid>` (#697). Normal control does not expose harness operations
-such as `open`, `key`, `type`, or `quit`. The harness menu verbs are documented
+such as `key`, `type`, or `quit`; its `open` and `save-as` are the suite verbs
+([suite-control.md](suite-control.md)), not the harness's. The harness menu verbs are documented
 in [ui-test-harness.md](ui-test-harness.md); `menu-open {"target":"ribbon-bar"}`
 opens the ribbon's right-click menu (Collapse the Ribbon, #590).
 
@@ -837,6 +844,9 @@ instance to open it.
 ```bash
 claude mcp add docxy -- docxy --mcp
 ```
+
+The desktop suite has its own, for every tab it has open:
+`claude mcp add suite -- <path>/suite --mcp` ([suite-control.md](suite-control.md)).
 
 Tools: `docxy_list`, `docxy_new`, `docxy_status`, `docxy_outline`, `docxy_read`,
 `docxy_find`, `docxy_replace_range`, `docxy_insert`, `docxy_append`,

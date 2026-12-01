@@ -27,8 +27,18 @@
 //! A surface holding work it would lose may refuse a close the user started
 //! ([`TabSurface::may_close`], #2260): its tab's close button, File > Close,
 //! closing its window or quitting then keep the tab, and it asks in its view.
+//!
+//! An extension may serve its own control verbs and MCP tools on the
+//! suite's one control server ([`ControlNamespace`], #2327): `suite --mcp`
+//! lists them beside the suite's own, and a call reaches the tab it names
+//! through [`TabSurface::control`]. `docs/suite-control.md` documents the
+//! API.
 
-use gpui::{AnyView, App, FocusHandle, Global, Hsla, Window, actions};
+use gpui::{AnyView, App, FocusHandle, Global, Hsla, Task, Window, actions};
+
+/// The control protocol's JSON value (#2327): a verb's arguments and its
+/// answer. Re-exported so an extension needs no other crate for it.
+pub use ctlcore::json::Json;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -168,6 +178,162 @@ pub trait TabSurface: 'static {
     /// close as before.
     fn may_close(&self, _window: &mut Window, _cx: &mut App) -> bool {
         true
+    }
+
+    /// Answer control verb `verb` of this surface's namespace
+    /// ([`ControlNamespace`], #2327), aimed at this tab: `verb` without the
+    /// namespace (`messages.list` for wire verb `mail.messages.list`), and
+    /// its arguments without the suite's own `tab` and `target`. `None`
+    /// when the surface has no such verb, which answers "unknown verb".
+    ///
+    /// A verb that edits goes through the same path the surface's own UI
+    /// takes (its undo stack, its outbox), so the edit shows at once and is
+    /// undone as a keypress's would be. Called while the suite's view is
+    /// being updated: do not update the suite from here. A verb whose answer
+    /// takes time (a server round trip) answers [`ControlAnswer::Pending`]
+    /// with a task the suite awaits, outside that update, for up to
+    /// [`CONTROL_PENDING_MAX`]. Control requests are served one at a time,
+    /// so keep that short. Default: `None`.
+    fn control(
+        &self,
+        _verb: &str,
+        _args: &Json,
+        _window: &mut Window,
+        _cx: &mut App,
+    ) -> Option<ControlAnswer> {
+        None
+    }
+}
+
+/// How long the suite waits for a [`ControlAnswer::Pending`] task before it
+/// answers the verb with a timeout (#2327): less than a control client's
+/// own read timeout (60 s), so the client reads the suite's answer.
+pub const CONTROL_PENDING_MAX: std::time::Duration = std::time::Duration::from_secs(50);
+
+/// A control verb's answer (#2327): now, or from a task the suite awaits.
+#[non_exhaustive]
+pub enum ControlAnswer {
+    /// The answer: the reply's JSON, or the error the client sees.
+    Ready(Result<Json, String>),
+    /// A task that answers later, run on the suite's foreground executor
+    /// (`cx.spawn`): the suite awaits it outside its own update.
+    Pending(Task<Result<Json, String>>),
+}
+
+impl From<Result<Json, String>> for ControlAnswer {
+    fn from(result: Result<Json, String>) -> Self {
+        ControlAnswer::Ready(result)
+    }
+}
+
+/// One control verb of a [`ControlNamespace`] and the MCP tool `suite --mcp`
+/// lists for it (#2327).
+#[non_exhaustive]
+#[derive(Clone, Debug)]
+pub struct ControlTool {
+    /// The verb within its namespace: lowercase letters, digits, `.` and
+    /// `-`, starting with a letter or digit (`messages.list`). The wire verb
+    /// is `<namespace>.<verb>`, the tool `<namespace>_<verb>` with `.` and
+    /// `-` as `_` (`mail_messages_list`), at most 64 characters.
+    pub verb: String,
+    /// What the tool does, as the MCP client shows it to the model.
+    pub description: String,
+    /// The arguments' JSON Schema: an object schema (`{"type":"object",
+    /// "properties":{…},"required":[…]}`). The suite adds its own `tab`
+    /// and `target`.
+    pub input_schema: Json,
+    /// The tool changes nothing: MCP's `readOnlyHint`.
+    pub read_only: bool,
+    /// The tool deletes, sends, posts, accepts or declines something, so a
+    /// client asks before it runs it: MCP's `destructiveHint`.
+    pub destructive: bool,
+}
+
+impl ControlTool {
+    /// A tool that writes and destroys nothing; see [`Self::read_only`] and
+    /// [`Self::destructive`].
+    pub fn new(
+        verb: impl Into<String>,
+        description: impl Into<String>,
+        input_schema: Json,
+    ) -> Self {
+        ControlTool {
+            verb: verb.into(),
+            description: description.into(),
+            input_schema,
+            read_only: false,
+            destructive: false,
+        }
+    }
+    /// Marks the tool as one that only reads.
+    pub fn read_only(mut self) -> Self {
+        self.read_only = true;
+        self.destructive = false;
+        self
+    }
+    /// Marks the tool as one that deletes, sends, posts, accepts or
+    /// declines.
+    pub fn destructive(mut self) -> Self {
+        self.destructive = true;
+        self.read_only = false;
+        self
+    }
+}
+
+/// A tab-less control verb's handler: the verb within the namespace, its
+/// arguments, and the window the request was routed to.
+pub type ControlHandler = Arc<dyn Fn(&str, &Json, &mut Window, &mut App) -> ControlAnswer>;
+
+/// An extension's control verbs, served on the suite's own control server
+/// as `<namespace>.<verb>` and listed by `suite --mcp` as
+/// `<namespace>_<verb>` tools (#2327).
+///
+/// A call names a tab with `tab` (an index, or a title or path substring)
+/// of one of [`Self::kinds`], and the surface's [`TabSurface::control`]
+/// answers. Without `tab`, the active tab answers when it is of one of
+/// those kinds; otherwise [`Self::app`] does, when the namespace has one,
+/// and else the call fails with "no `<namespace>` tab is open".
+#[non_exhaustive]
+#[derive(Clone)]
+pub struct ControlNamespace {
+    /// Lowercase ASCII letters and digits, starting with a letter, and
+    /// none of the suite's own namespaces or verb prefixes (`suite`, `word`,
+    /// `sheet`, `project`, `doc`, `cell`, ...): a namespace that is not, or
+    /// repeats an earlier one, is left out, said on stderr and in the crash
+    /// log as a tab kind that does not load is.
+    pub namespace: String,
+    /// The tab kinds whose surfaces answer it: `"mail"` for the Mail tab,
+    /// or an [`ExtKind`] id. May be empty for a namespace of tab-less verbs.
+    pub kinds: Vec<String>,
+    /// Its verbs and their tools.
+    pub tools: Vec<ControlTool>,
+    /// The verbs that need no tab, or answer without one.
+    pub app: Option<ControlHandler>,
+}
+
+impl ControlNamespace {
+    /// A namespace of `tools`, answered by no tab kind and no app handler
+    /// until [`Self::kinds`] or [`Self::app`] gives one.
+    pub fn new(namespace: impl Into<String>, tools: Vec<ControlTool>) -> Self {
+        ControlNamespace {
+            namespace: namespace.into(),
+            kinds: Vec::new(),
+            tools,
+            app: None,
+        }
+    }
+    /// The tab kinds whose surfaces answer it.
+    pub fn kinds<S: Into<String>>(mut self, kinds: impl IntoIterator<Item = S>) -> Self {
+        self.kinds = kinds.into_iter().map(Into::into).collect();
+        self
+    }
+    /// The handler of its tab-less verbs.
+    pub fn app(
+        mut self,
+        handler: impl Fn(&str, &Json, &mut Window, &mut App) -> ControlAnswer + 'static,
+    ) -> Self {
+        self.app = Some(Arc::new(handler));
+        self
     }
 }
 
@@ -550,6 +716,10 @@ pub struct Extensions {
     /// Further tab kinds (#2253), their File > New cards after the suite's
     /// own, in this order.
     pub kinds: Vec<ExtKind>,
+    /// Control verbs and MCP tools served on the suite's control server
+    /// (#2327). Build `Extensions` with `..Default::default()`, so a field
+    /// added later does not break the build.
+    pub control: Vec<ControlNamespace>,
 }
 
 /// The suite's theme as a tab of the registered kind `kind_id` is told it
@@ -562,21 +732,31 @@ pub fn suite_theme_for(kind_id: &str, cx: &App) -> SuiteTheme {
 pub(crate) struct Installed {
     pub(crate) mail: Option<Factory>,
     pub(crate) kinds: Vec<crate::ext_kinds::Registered>,
+    pub(crate) control: Vec<ControlNamespace>,
 }
 
 impl Global for Installed {}
 
 /// Installs `extensions` in this App (a gpui global, so each App, a test's
 /// among them, has its own); what it left out (a tab
-/// kind with a bad or repeated id) comes back, one line each, for `run` to
-/// say.
+/// kind with a bad or repeated id, a control namespace that is not
+/// valid, #2327) comes back, one line each, for `run` to say.
 pub(crate) fn install(cx: &mut App, extensions: Extensions) -> Vec<String> {
-    let (kinds, errors) = crate::ext_kinds::validate(extensions.kinds);
+    let (kinds, mut errors) = crate::ext_kinds::validate(extensions.kinds);
+    let (control, control_errors) = crate::control_tools::validate_namespaces(extensions.control);
+    errors.extend(control_errors);
     cx.set_global(Installed {
         mail: extensions.mail,
         kinds,
+        control,
     });
     errors
+}
+
+/// The control namespaces this App installed (#2327).
+pub(crate) fn control_namespaces(cx: &App) -> &[ControlNamespace] {
+    cx.try_global::<Installed>()
+        .map_or(&[], |i| i.control.as_slice())
 }
 
 /// A new Mail surface, when an extension draws Mail: `None` without one.

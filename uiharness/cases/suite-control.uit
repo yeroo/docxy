@@ -1,0 +1,201 @@
+# The suite's control verbs (#2327) through the harness's fallthrough to
+# the one dispatch the normal control server uses: the Word and Sheet verbs
+# edit the live tab as one undo step that the keyboard's Undo takes back, a
+# verb that moves rows and a close wait for the comment and rename bars
+# and commit nothing, `doc.save` saves a
+# tab behind the one in front and leaves it in front, the suite verbs list,
+# make, activate and close tabs, and a namespace an extension mounts (the
+# test extension's `fixture`) answers from its tab's surface, its write
+# through a task the pump awaits. The harness keeps its own `open` and
+# `save-as`; the control versions' decisions are unit tests
+# (`control_suite::tests`: tab rows, close, save and save-as checks), as are
+# the refusals (`control_doc::tests`, `control_sheet::tests`). The instance
+# starts with one document tab; each test leaves only that one.
+ext fixture
+
+test issue 2327 Word verbs edit the live document as one undo step
+  open copy:../fixtures/basic.docx
+  call tabs.list {}
+  assert reply.tabs.1.kind is word
+  assert reply.tabs.1.active is true
+  call doc.path {}
+  assert reply.tab is 1
+  assert reply.modified is false
+  call doc.read {}
+  assert reply.start is 0
+  call doc.insert {"at":0,"text":"Agent line"}
+  call doc.path {}
+  assert reply.modified is true
+  call doc.read {"range":"0"}
+  assert reply.text is "Agent line"
+  key ctrl+z
+  call-error doc.find {} => doc.find needs a 'query'
+  call doc.find {"query":"Agent line"}
+  assert reply.count is 0
+  call doc.redo {}
+  assert reply.done is true
+  call doc.find {"query":"Agent line"}
+  assert reply.count is 1
+  call-error close {} => tab has unsaved changes
+  call close {"discard":true}
+  assert reply.closed.kind is word
+  call tabs.list {}
+  assert reply.tabs.0.kind is word
+
+test issue 2327 Sheet verbs enter cells as typing does and Undo takes them back
+  open copy:../fixtures/basic.xlsx
+  call wb.path {}
+  assert reply.tab is 1
+  call cell.set {"ref":"H20","text":"=1+2"}
+  assert reply.formula is "=1+2"
+  call cell.get {"ref":"H20"}
+  assert reply.text is 3
+  call-error doc.read {} => the active tab is not a Word document
+  key ctrl+z
+  call cell.get {"ref":"H20"}
+  assert reply.text is ""
+  call close {"discard":true}
+  call tabs.list {}
+  assert reply.tabs.0.kind is word
+
+test issue 2327 new makes a tab and an extension's namespace answers from it
+  open copy:../fixtures/basic.docx
+  call close {}
+  call new {"kind":"fixture"}
+  assert reply.kind is fixture
+  assert reply.active is true
+  call fixture.status {}
+  assert reply.tab is true
+  assert reply.marks is 0
+  call fixture.mark {}
+  assert reply.marks is 1
+  call fixture.status {}
+  assert reply.marks is 1
+  call-error fixture.nope {} => unknown verb 'fixture.nope'
+  call tab.activate {"tab":0}
+  assert reply.index is 0
+  call fixture.status {}
+  assert reply.tab is false
+  call-error fixture.mark {} => no fixture tab is open
+  call fixture.status {"tab":1}
+  assert reply.marks is 1
+  call close {"tab":1}
+  call tabs.list {}
+  assert reply.tabs.0.kind is word
+
+test issue 2327 a row insert or close by control waits for the open comment bar
+  open copy:../fixtures/basic.xlsx
+  click A3
+  call ribbon-click {"tab":"Review","command":"New Comment"}
+  type On A3
+  call-error row.insert {"at":0} => a comment is being written: post or cancel it first
+  call-error close {} => a comment is being written: post or cancel it first
+  assert comment_edit is On A3
+  assert dirty is false
+  call real-key {"key":"escape"}
+  call close {}
+
+test issue 2327 a close by control waits for the sheet-rename bar and renames nothing
+  open copy:../fixtures/basic.xlsx
+  click E1
+  call real-key {"key":"escape"}
+  call pointer-click {"input":"sheet-tab-rename"}
+  call real-key {"key":"backspace","times":6}
+  call real-type {"text":"Bud"}
+  call-error close {} => a sheet is being renamed: finish or cancel it first
+  call-error sheet.add {} => a sheet is being renamed: finish or cancel it first
+  assert sheet is Sheet1
+  assert dirty is false
+  call field-read {"input":"sheet-tab-rename"}
+  assert reply.value is Bud
+  call real-key {"key":"escape"}
+  call close {}
+
+test issue 2327 doc.save saves a tab behind the one in front and leaves it in front
+  open copy:../fixtures/basic.docx
+  call doc.insert {"at":0,"text":"Saved by an agent"}
+  open copy:../fixtures/basic.xlsx
+  call tabs.list {}
+  assert reply.active is 2
+  assert reply.tabs.1.dirty is true
+  call doc.save {"tab":1}
+  assert reply.modified is false
+  call tabs.list {}
+  assert reply.active is 2
+  assert reply.tabs.1.dirty is false
+  call close {"tab":2}
+  call close {"tab":1}
+  call new {"kind":"word"}
+  call-error save {} => this tab needs a name
+  call close {}
+  call tabs.list {}
+  assert reply.tabs.0.kind is word
+
+test issue 2327 a save or close waits for the person's open cell entry
+  open copy:../fixtures/basic.xlsx
+  click C5
+  type half
+  call-error wb.save {} => a cell entry is open on Sheet1!C5
+  call-error save {} => a cell entry is open on Sheet1!C5
+  call-error close {} => a cell entry is open on Sheet1!C5
+  assert edit is half
+  key escape
+  call close {}
+  call tabs.list {}
+  assert reply.tabs.0.kind is word
+
+test issue 2327 the tab verbs wait while the person has a bar open on the window
+  open copy:../fixtures/basic.xlsx
+  click E1
+  call real-key {"key":"escape"}
+  call pointer-click {"input":"sheet-tab-rename"}
+  call real-key {"key":"backspace","times":6}
+  call real-type {"text":"Bud"}
+  call-error close {"tab":0} => a sheet is being renamed: finish or cancel it first
+  call-error close {"tab":0,"discard":true} => a sheet is being renamed: finish or cancel it first
+  call-error tab.activate {"tab":1} => a sheet is being renamed: finish or cancel it first
+  call-error new {"kind":"word"} => a sheet is being renamed: finish or cancel it first
+  call-error save {"tab":0} => a sheet is being renamed: finish or cancel it first
+  call-error doc.save {"tab":0} => a sheet is being renamed: finish or cancel it first
+  call field-read {"input":"sheet-tab-rename"}
+  assert reply.value is Bud
+  assert sheet is Sheet1
+  call real-key {"key":"escape"}
+  call tab.activate {"tab":1}
+  assert reply.index is 1
+  assert reply.active is true
+  call close {}
+  call tabs.list {}
+  assert reply.tabs.0.kind is word
+
+test issue 2327 a save waits for a File Info property being typed and applies nothing
+  open copy:../fixtures/basic.docx
+  call backstage {"action":"open"}
+  call backstage-page {"page":"info"}
+  call pointer-click {"input":"info-title"}
+  call real-type {"text":"Agent"}
+  call-error save {"tab":0} => a document property is being edited in File › Info: finish it first
+  call-error save {} => a document property is being edited in File › Info: finish it first
+  call field-read {"input":"info-title"}
+  assert reply.focused is true
+  call doc.path {}
+  assert reply.modified is false
+  call backstage {"action":"close"}
+  call close {"discard":true}
+  call tabs.list {}
+  assert reply.tabs.0.kind is word
+
+test issue 2327 the tab verbs wait while the Name Box is being typed in
+  open copy:../fixtures/basic.xlsx
+  call pointer-click {"input":"name-box"}
+  call real-type {"text":"B7"}
+  call-error tab.activate {"tab":0} => a box on the ribbon is being typed in: finish or cancel it first
+  call-error new {"kind":"sheet"} => a box on the ribbon is being typed in: finish or cancel it first
+  call-error proj.new {} => a box on the ribbon is being typed in: finish or cancel it first
+  call-error proj.open {"path":"/nowhere/plan.yppx"} => a box on the ribbon is being typed in: finish or cancel it first
+  call field-read {"input":"name-box"}
+  assert reply.focused is true
+  call real-key {"key":"escape"}
+  call close {}
+  call tabs.list {}
+  assert reply.tabs.0.kind is word

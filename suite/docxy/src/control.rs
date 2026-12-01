@@ -10,6 +10,21 @@ pub(crate) struct Effect {
     pub repaint: bool,
     pub activity: bool,
     pub focus: Option<usize>,
+    /// A workbook verb added, removed or renumbered its tab's sheets
+    /// (#2327): what the grid keeps beside them goes, as the sheet tabs'
+    /// own commands drop it, when that tab is the one in front.
+    pub sheets_moved: bool,
+    /// The tab a Sheet verb changed (#2327).
+    pub edited_tab: Option<usize>,
+}
+
+impl Effect {
+    /// Whether the grid state the window keeps for its active tab (the
+    /// rename bar, the comment bar, the name box) goes (#2327): only when
+    /// the tab whose sheets moved is that one.
+    pub(crate) fn drops_grid_state(&self, active: usize) -> bool {
+        self.sheets_moved && self.edited_tab == Some(active)
+    }
 }
 
 impl Effect {
@@ -25,8 +40,63 @@ impl Effect {
 /// substring) against the open tabs, Projects only when `project_only`. The
 /// one rule `proj.*` and the harness's `tab-select` share.
 pub(crate) fn match_tab(tabs: &[DocTab], arg: &Json, project_only: bool) -> Result<usize, String> {
-    let noun = if project_only { "Project tab" } else { "tab" };
-    let wanted = |t: &DocTab| !project_only || t.kind == Kind::Project;
+    match_tab_of(tabs, arg, project_only.then_some(Want::Project))
+}
+
+/// The kind of tab a verb acts on (#2327): its `tab` argument matches only
+/// tabs of it, and without one the active tab must be one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Want {
+    Project,
+    Word,
+    Sheet,
+}
+
+impl Want {
+    fn holds(self, tab: &DocTab) -> bool {
+        match self {
+            Want::Project => tab.kind == Kind::Project,
+            Want::Word => tab.kind == Kind::Docx,
+            Want::Sheet => tab.kind == Kind::Xlsx,
+        }
+    }
+
+    /// What a matching tab is called in an error.
+    fn noun(self) -> &'static str {
+        match self {
+            Want::Project => "Project tab",
+            Want::Word => "Word tab",
+            Want::Sheet => "Sheet tab",
+        }
+    }
+
+    /// What tab `i` of another kind is said to be not.
+    fn not_one(self) -> &'static str {
+        match self {
+            Want::Project => "a Project",
+            Want::Word => "a Word document",
+            Want::Sheet => "a workbook",
+        }
+    }
+
+    /// Whether the tab's body is loaded for this kind.
+    fn loaded(self, tab: &DocTab) -> bool {
+        match self {
+            Want::Project => matches!(tab.surface, Surface::Project(_)),
+            Want::Word => matches!(tab.surface, Surface::Doc(_)),
+            Want::Sheet => matches!(tab.surface, Surface::Sheet(_)),
+        }
+    }
+}
+
+/// [`match_tab`] for tabs of `want` (any tab when `None`).
+pub(crate) fn match_tab_of(
+    tabs: &[DocTab],
+    arg: &Json,
+    want: Option<Want>,
+) -> Result<usize, String> {
+    let noun = want.map_or("tab", Want::noun);
+    let wanted = |t: &DocTab| want.is_none_or(|w| w.holds(t));
     match arg {
         Json::Num(n)
             if n.is_finite()
@@ -36,8 +106,8 @@ pub(crate) fn match_tab(tabs: &[DocTab], arg: &Json, project_only: bool) -> Resu
         {
             let i = *n as usize;
             let tab = tabs.get(i).ok_or_else(|| format!("no tab at index {i}"))?;
-            if !wanted(tab) {
-                return Err(format!("tab {i} is not a Project"));
+            if let Some(w) = want.filter(|_| !wanted(tab)) {
+                return Err(format!("tab {i} is not {}", w.not_one()));
             }
             Ok(i)
         }
@@ -76,16 +146,27 @@ pub(crate) fn resolve_project_tab(
     active: usize,
     arg: Option<&Json>,
 ) -> Result<usize, String> {
+    resolve_tab(tabs, active, arg, Want::Project)
+}
+
+/// The tab a verb for `want` acts on: the one its `tab` argument names, else
+/// the active one, which must be of that kind, with its body loaded.
+pub(crate) fn resolve_tab(
+    tabs: &[DocTab],
+    active: usize,
+    arg: Option<&Json>,
+    want: Want,
+) -> Result<usize, String> {
     let index = match arg {
         None => {
-            if !tabs.get(active).is_some_and(|t| t.kind == Kind::Project) {
-                return Err("the active tab is not a Project".into());
+            if !tabs.get(active).is_some_and(|t| want.holds(t)) {
+                return Err(format!("the active tab is not {}", want.not_one()));
             }
             active
         }
-        Some(arg) => match_tab(tabs, arg, true)?,
+        Some(arg) => match_tab_of(tabs, arg, Some(want))?,
     };
-    if !matches!(tabs[index].surface, Surface::Project(_)) {
+    if !want.loaded(&tabs[index]) {
         return Err("that tab could not be loaded".into());
     }
     Ok(index)
@@ -297,10 +378,59 @@ pub(crate) fn project_verb(
     })())
 }
 
+/// A control verb's answer: now, or from a task the pump awaits outside
+/// the app's update (an extension's [`crate::ext::ControlAnswer::Pending`],
+/// #2327).
+pub(crate) enum Reply {
+    Now(Json),
+    Later(Task<Result<Json, String>>),
+}
+
+impl Done {
+    /// The reply to `reply`: its JSON now, or its task to await.
+    pub(crate) fn of(reply: Reply) -> Result<Self, String> {
+        match reply {
+            Reply::Now(json) => Done::ok(json),
+            Reply::Later(task) => {
+                let mut done = Done::ok(Json::Null)?;
+                done.pending = Some(task);
+                Ok(done)
+            }
+        }
+    }
+}
+
 /// Lifetime of either server; which app field holds it determines the mode.
 pub(crate) struct ControlLink {
     pub(crate) _server: ctlcore::Server,
     pub(crate) _pump: Task<()>,
+    /// The harness's link, which "Allow control by agents" never stops
+    /// (#2327).
+    pub(crate) harness: bool,
+}
+
+/// "Allow control by agents (MCP)" as `session.json` under config root
+/// `root` saves it, read before the first window (#2327): on when there is
+/// no session yet, or one that cannot be read.
+pub(crate) fn saved_agent_control(root: &Path) -> bool {
+    std::fs::read(session_path_in(root))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Session>(&bytes).ok())
+        .is_none_or(|session| session.agent_control)
+}
+
+/// Start the normal control server under config root `root` and attach it
+/// to the app through `window` (#2327): what turning "Allow control by
+/// agents" back on does. The startup starts its server before the first
+/// window, then attaches it as this does.
+pub(crate) fn start_agent_control(
+    root: &Path,
+    window: &mut Window,
+    cx: &mut App,
+) -> Result<(), String> {
+    let (server, rx) = crate::harness::start(root, false).map_err(|e| e.to_string())?;
+    attach(server, rx, window, cx);
+    Ok(())
 }
 
 /// A reply, with optional harness-only requests to draw a frame and to quit
@@ -327,6 +457,10 @@ pub(crate) struct Done {
     /// replies with the last answer, its `waited_ms` added. Only for reads:
     /// an asking answer's `input` is dropped.
     pub retry: Option<Duration>,
+    /// The answer comes from this task (#2327): the pump awaits it, for at
+    /// most [`crate::ext::CONTROL_PENDING_MAX`], after the entity borrow
+    /// has ended, and replies with what it gives instead of `result`.
+    pub pending: Option<Task<Result<Json, String>>>,
 }
 
 /// How long the pump waits between the dispatches of a verb that asks again
@@ -345,6 +479,7 @@ impl Done {
             input: Vec::new(),
             wm_char: WmChar::Off,
             retry: None,
+            pending: None,
         })
     }
 
@@ -380,6 +515,7 @@ impl Done {
             input: Vec::new(),
             wm_char: WmChar::Off,
             retry: None,
+            pending: None,
         })
     }
 }
@@ -584,6 +720,13 @@ pub(crate) fn attach_with_dispatch(
                             window.draw(cx).clear(cx)
                         });
                     }
+                    if let Some(task) = done.pending.take() {
+                        match await_pending(task, &req.verb, cx).await {
+                            Ok(result) => req.reply_ok(result),
+                            Err(e) => req.reply_err(e),
+                        }
+                        continue;
+                    }
                     req.reply_ok(done.result);
                     if done.quit {
                         // ctlcore's connection thread needs time to put the reply on the wire.
@@ -613,6 +756,38 @@ pub(crate) fn attach_with_dispatch(
     ControlLink {
         _server: server,
         _pump: pump,
+        harness: false,
+    }
+}
+
+/// The answer of a pending verb's `task`, or a timeout after
+/// [`crate::ext::CONTROL_PENDING_MAX`]: whichever comes first. The task is
+/// left running after a timeout; its answer then goes nowhere.
+async fn await_pending(
+    task: Task<Result<Json, String>>,
+    verb: &str,
+    cx: &mut AsyncApp,
+) -> Result<Json, String> {
+    let (tx, rx) = flume::bounded::<Option<Result<Json, String>>>(2);
+    let answered = tx.clone();
+    cx.spawn(async move |_| {
+        let _ = answered.send(Some(task.await));
+    })
+    .detach();
+    let timer = cx
+        .background_executor()
+        .timer(crate::ext::CONTROL_PENDING_MAX);
+    cx.spawn(async move |_| {
+        timer.await;
+        let _ = tx.send(None);
+    })
+    .detach();
+    match rx.recv_async().await {
+        Ok(Some(result)) => result,
+        _ => Err(format!(
+            "{verb} timed out after {} s",
+            crate::ext::CONTROL_PENDING_MAX.as_secs()
+        )),
     }
 }
 
@@ -689,20 +864,7 @@ impl Docxy {
             }
         }
         Some(outcome.map(|(result, effect)| {
-            // What drops the tab's dialogs (an edit, a reload, a save) or
-            // moves the focus drops an open menu too (#397).
-            if effect.repaint || effect.focus.is_some() {
-                self.close_menu();
-            }
-            if let Some(i) = effect.focus {
-                self.select_tab(i, window, cx);
-            }
-            if effect.repaint {
-                cx.notify();
-            }
-            if effect.signals_activity(self.harness) {
-                ctlcore::signal_activity();
-            }
+            self.apply_effect(&effect, window, cx);
             if matches!(verb, "proj.save" | "proj.reload") {
                 self.persist(cx);
             }
@@ -723,9 +885,9 @@ pub(crate) fn attach(
         window,
         cx,
         |this, verb, args, window, cx| {
-            this.dispatch_project(verb, args, window, cx)
+            this.dispatch_control(verb, args, window, cx)
                 .unwrap_or_else(|| Err(format!("unknown verb '{verb}'")))
-                .and_then(Done::ok)
+                .and_then(Done::of)
         },
         // No automation verb queues pointer input.
         |_| false,

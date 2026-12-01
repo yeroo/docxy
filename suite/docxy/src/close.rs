@@ -142,18 +142,8 @@ pub(crate) fn commit_rename_buffer(tab: &mut DocTab, idx: usize, buf: &str) -> b
     let Surface::Sheet(v) = &mut tab.surface else {
         return false;
     };
-    let old = v.pkg.workbook.sheets.get(idx).map(|s| s.name.clone());
-    // `rename_sheet` follows the refs inside the workbook (and declines a
-    // name already taken); a chart this session authored isn't in there yet,
-    // and would save pointing at a sheet name that no longer exists.
-    if !v.pkg.rename_sheet(idx, buf) {
+    if !v.rename_sheet(idx, buf) {
         return false;
-    }
-    if let Some(old) = old {
-        let new = buf.trim().to_string();
-        for c in &mut v.charts {
-            gridcore::edit::rename_sheet_in_chart(&mut c.data, &old, &new);
-        }
     }
     tab.dirty = true;
     true
@@ -921,6 +911,40 @@ impl Docxy {
         // bar's own buffer.
         self.bar_close();
         self.sheet_rowh_edit = None;
+    }
+
+    /// What the person has open on the window that a tab switch, open,
+    /// close or save would commit, drop or hide, if anything: what
+    /// [`Self::commit_dialog_buffers_for_exit`] folds, and the ribbon boxes
+    /// `drop_grid_state` clears. The words a control verb that changes the
+    /// tabs, or moves the cells and sheets they name, is refused with
+    /// (#2327). Kept beside it so the two cannot drift: a buffer it learns
+    /// to fold belongs here too.
+    pub(crate) fn open_dialog_buffer(&self) -> Option<&'static str> {
+        if self.sheet_comment_edit.is_some() {
+            return Some(crate::control_doc::COMMENT_OPEN);
+        }
+        if self.info_edit.is_some() {
+            return Some("a document property is being edited in File › Info: finish it first");
+        }
+        if self.sheet_rename.is_some() {
+            return Some("a sheet is being renamed: finish or cancel it first");
+        }
+        if self.range_edit.is_some()
+            || self.sheet_cf_edit.is_some()
+            || self.bar_field.is_some()
+            || self.bar_range.is_some()
+            || self.sheet_rowh_edit.is_some()
+        {
+            return Some("a bar is open on the sheet: apply or cancel it first");
+        }
+        if self.name_box.is_some() || self.font_box.as_ref().is_some_and(|b| b.edited) {
+            return Some("a box on the ribbon is being typed in: finish or cancel it first");
+        }
+        if self.native_dialogs > 0 {
+            return Some(crate::native_dialog::NATIVE_DIALOG_OPEN);
+        }
+        None
     }
 
     /// Close tab `i`. A dirty tab with no `answer` (the harness's

@@ -172,6 +172,14 @@ pub fn serve(dir: &Path, instance: &str) -> std::io::Result<(Server, Receiver<Re
     let token = mint_token();
 
     std::fs::create_dir_all(dir)?;
+    // The file holds the token: readable by the user alone (#2327).
+    // `create_dir_all` leaves an existing directory's mode as it was, so the
+    // mode is set every time.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
     let discovery = dir.join(format!("{instance}.json"));
     let contents = Json::obj(vec![
         ("instance", Json::Str(instance.to_string())),
@@ -183,7 +191,7 @@ pub fn serve(dir: &Path, instance: &str) -> std::io::Result<(Server, Receiver<Re
     // Write to a temp sibling then rename so a reader never sees a half-written
     // file (rename is atomic on the same volume on both Windows and Unix).
     let tmp = dir.join(format!("{instance}.json.{}.tmp", std::process::id()));
-    std::fs::write(&tmp, contents)?;
+    write_private(&tmp, contents.as_bytes())?;
     std::fs::rename(&tmp, &discovery)?;
 
     // Editors that were hard-killed (e.g. by the terminal closing the pane) never
@@ -206,6 +214,23 @@ pub fn serve(dir: &Path, instance: &str) -> std::io::Result<(Server, Receiver<Re
         .spawn(move || acceptor(listener, tx, token, shutdown))?;
 
     Ok((server, rx))
+}
+
+/// Write `bytes` to a new file at `path` that only its owner may read or
+/// write (`0600` on Unix; elsewhere the per-user config directory is the
+/// guard). A file left at the path from before is replaced, its mode too.
+fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let _ = std::fs::remove_file(path);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 /// Remove discovery files (other than `own`) in `dir` whose advertised port no
@@ -805,6 +830,25 @@ mod tests {
         drop(rx);
         drop(server);
         assert!(!path.exists(), "discovery file removed on drop");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The discovery file holds the token: only its owner may read it, and
+    /// only its owner may list the directory (#2327), even when the
+    /// directory was made earlier with a wider mode.
+    #[cfg(unix)]
+    #[test]
+    fn discovery_file_and_directory_are_private_to_the_user() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tmp_dir("private");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (server, rx) = serve(&dir, "docxy-private").unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(server.discovery_path()), 0o600);
+        assert_eq!(mode(&dir), 0o700);
+        drop(rx);
+        drop(server);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

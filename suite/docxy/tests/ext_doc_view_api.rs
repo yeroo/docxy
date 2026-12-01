@@ -171,9 +171,27 @@ fn extensions() -> Extensions {
             &b"<svg xmlns='http://www.w3.org/2000/svg'/>"[..],
         ))
         .accent(0x6B3FA0, 0x7A4BB0);
+    // A control namespace (#2327), built as an extension crate builds one,
+    // its tab kind answering it.
+    let empty = || {
+        ext::Json::obj(vec![
+            ("type", ext::Json::Str("object".into())),
+            ("properties", ext::Json::obj(vec![])),
+        ])
+    };
+    let notes_control = ext::ControlNamespace::new(
+        "notes",
+        vec![
+            ext::ControlTool::new("list", "List the notes.", empty()).read_only(),
+            ext::ControlTool::new("delete", "Delete a note.", empty()).destructive(),
+        ],
+    )
+    .kinds(["notes"])
+    .app(|_verb, _args, _window, _cx| ext::ControlAnswer::Ready(Ok(ext::Json::Null)));
     Extensions {
         mail: Some(factory),
         kinds: vec![notes],
+        control: vec![notes_control],
     }
 }
 

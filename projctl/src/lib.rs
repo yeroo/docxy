@@ -103,6 +103,8 @@
 //! `path_info` provides the common `proj.path` fields. File verbs (`proj.save`,
 //! `proj.reload`, `proj.open`) belong to the host and are not dispatched here.
 
+pub mod mcp;
+
 use ctlcore::json::Json;
 use projcore::datetime::DateTime;
 use projcore::editor::{

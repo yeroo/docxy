@@ -39961,13 +39961,15 @@ mod tests {
 
         #[test]
         fn a_reconverge_keeps_a_compose_edit_in_a_small_drafts_folder() {
+            // Inside the 30-day window whatever day the test runs.
+            let yesterday = unix_to_iso8601(now_unix() - 86400);
             // A quarantine cleared the links: Drafts (one message, so no
             // head) runs its full delta inline, which carries D1 as the
             // server has it, while compose's edit has no op yet.
             let srv = FakeServer::start_paced(mailbox(
                 &[Fold {
                     total: 1,
-                    pages: vec![vec![msg("D1", "2026-11-01T00:00:00Z")]],
+                    pages: vec![vec![msg("D1", &yesterday)]],
                     ..fold("F3", "Drafts", Some("drafts"))
                 }],
                 vec![],
@@ -39986,7 +39988,7 @@ mod tests {
                 })
                 .unwrap();
                 // Compose's edit: unsaved until a push (#1871).
-                seed_row(&s, "F3", &msg("D1", "2026-11-01T00:00:00Z"));
+                seed_row(&s, "F3", &msg("D1", &yesterday));
                 s.update_draft_fields("D1", "local edit", "", "", "", "<p>x</p>")
                     .unwrap();
                 s.clear_delta_links().unwrap();
@@ -40021,11 +40023,13 @@ mod tests {
 
         #[test]
         fn a_clean_draft_whose_server_copy_changed_is_merged() {
+            // Inside the 30-day window whatever day the test runs.
+            let yesterday = unix_to_iso8601(now_unix() - 86400);
             // D1 has no unsaved edit (no `update_draft_fields` since its
             // last push); the server's copy changed. Drafts never synced, so
             // its first (full, small) delta carries it.
             let srv = FakeServer::start_paced(mailbox(
-                &[drafts_with(vec![vec![msg("D1", "2026-11-01T00:00:00Z")]])],
+                &[drafts_with(vec![vec![msg("D1", &yesterday)]])],
                 vec![],
                 Duration::ZERO,
             ));
@@ -40033,11 +40037,7 @@ mod tests {
             {
                 let s = store_in(&dir);
                 seed_drafts(&s, 1);
-                seed_row(
-                    &s,
-                    "F3",
-                    &full_message_json("D1", "old", "2026-11-01T00:00:00Z"),
-                );
+                seed_row(&s, "F3", &full_message_json("D1", "old", &yesterday));
             }
             let handle = spawn_in(&srv, &dir, 30, HOUR, None);
             until_complete(&handle, "F3");
@@ -40048,12 +40048,14 @@ mod tests {
 
         #[test]
         fn a_reconverge_repairs_a_draft_a_quarantined_op_left_wrong() {
+            // Inside the 30-day window whatever day the test runs.
+            let yesterday = unix_to_iso8601(now_unix() - 86400);
             // MarkRead of the draft D1 is refused (400) until quarantined:
             // the store keeps it read, Graph has it unread. The reconverge's
             // fresh delta of Drafts repairs it: the op is gone and D1 holds
             // no unsaved edit.
             let srv = FakeServer::start_paced(mailbox(
-                &[drafts_with(vec![vec![msg("D1", "2026-11-01T00:00:00Z")]])],
+                &[drafts_with(vec![vec![msg("D1", &yesterday)]])],
                 vec![(
                     Route {
                         method: "PATCH".into(),

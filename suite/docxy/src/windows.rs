@@ -118,6 +118,13 @@ impl<V, H> Default for Windows<V, H> {
 }
 
 impl<V, H> Windows<V, H> {
+    /// [`drop_agent_links`] on this registry.
+    fn drop_agent_links(&mut self) -> bool {
+        let before = self.links.len();
+        self.links.retain(|l| l.harness);
+        self.links.len() != before
+    }
+
     pub(crate) fn register(&mut self, view: V, handle: H) -> u64
     where
         H: PartialEq + Clone,
@@ -292,6 +299,18 @@ pub(crate) fn set_persisted(cx: &mut App, id: u64, tabs: Vec<PersistTab>) {
 /// field): attach stores it here, not in a window's view.
 pub(crate) fn keep_link(cx: &mut App, link: crate::control::ControlLink) {
     update(cx, |w| w.links.push(link));
+}
+
+/// Stop the normal control server, never the harness's (#2327): its link
+/// drops, which stops its pump and removes its discovery file. Whether one
+/// ran.
+pub(crate) fn drop_agent_links(cx: &mut App) -> bool {
+    update(cx, |w| w.drop_agent_links()).unwrap_or(false)
+}
+
+/// Whether the normal control server runs (#2327).
+pub(crate) fn has_agent_link(cx: &App) -> bool {
+    with(cx, |w| w.links.iter().any(|l| !l.harness)).unwrap_or(false)
 }
 
 /// The always-current handle list for the control pump's candidate chain
@@ -521,5 +540,39 @@ mod tests {
         assert_eq!(*list.borrow(), vec![9]);
         w.unregister(2);
         assert!(list.borrow().is_empty());
+    }
+
+    /// Turning "Allow control by agents" off drops the normal control link,
+    /// which stops its server and removes its discovery file, and leaves the
+    /// harness's (#2327).
+    #[test]
+    fn dropping_the_agent_link_removes_its_discovery_file_and_keeps_the_harness() {
+        let dir = std::env::temp_dir().join(format!("suite-agent-link-{}", std::process::id()));
+        let link = |name: &str, harness: bool| {
+            let (server, _rx) = ctlcore::serve(&dir, name).unwrap();
+            let path = server.discovery_path().to_path_buf();
+            let link = crate::control::ControlLink {
+                _server: server,
+                _pump: gpui::Task::ready(()),
+                harness,
+            };
+            (link, path)
+        };
+        let (normal, normal_file) = link("suite-normal", false);
+        let (harness, harness_file) = link("suite-harness", true);
+        let mut w = Windows::<(), ()>::default();
+        w.links.push(normal);
+        w.links.push(harness);
+        assert!(normal_file.exists() && harness_file.exists());
+        assert!(w.drop_agent_links());
+        assert!(
+            !normal_file.exists(),
+            "the discovery file went with the server"
+        );
+        assert!(harness_file.exists(), "the harness's server stays");
+        assert!(!w.drop_agent_links(), "nothing left to drop");
+        assert_eq!(w.links.len(), 1);
+        drop(w);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

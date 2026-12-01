@@ -28,6 +28,10 @@ mod close;
 #[cfg(test)]
 mod comment_tests;
 mod control;
+mod control_doc;
+mod control_sheet;
+mod control_suite;
+mod control_tools;
 mod convert_child;
 #[cfg(test)]
 mod convert_tests;
@@ -498,6 +502,11 @@ struct Session {
     /// saving" (#613). A session written before the setting gets Excel's on.
     #[serde(default = "keep_drafts_default")]
     keep_drafts: bool,
+    /// File › Options › General › "Allow control by agents (MCP)" (#2327):
+    /// the control server runs, and writes its discovery file, only while
+    /// it is on. A session written before the setting gets it on.
+    #[serde(default = "agent_control_default")]
+    agent_control: bool,
     /// File › Options › Advanced › Editing for sheet tabs (#672), as the
     /// `key=value` lines `EditOptions` writes: the reader xlsxy uses too, so
     /// a session written before the setting (or a bad value) gets Excel's
@@ -521,6 +530,10 @@ fn keep_drafts_default() -> bool {
     true
 }
 
+fn agent_control_default() -> bool {
+    true
+}
+
 /// The status of a tab opened from Recover Unsaved Workbooks (#613).
 const DRAFT_OPENED: &str = "recovered unsaved workbook — read-only; use Save As to keep it";
 
@@ -541,6 +554,7 @@ impl Default for Session {
             ask_on_close: false,
             autorecover_minutes: recover::DEFAULT_MINUTES,
             keep_drafts: true,
+            agent_control: true,
             sheet_editing: String::new(),
             user_name: String::new(),
             user_initials: String::new(),
@@ -555,6 +569,7 @@ struct Prefs {
     ask_on_close: bool,
     autorecover_minutes: u32,
     keep_drafts: bool,
+    agent_control: bool,
     edit_opts: EditOptions,
     /// File › Options › Advanced › Edit Custom Lists (#668), saved with the
     /// editing options in `sheet_editing`.
@@ -3384,6 +3399,26 @@ impl SheetView {
         self.delete_comment_at((self.active, self.sel.0, self.sel.1));
     }
 
+    /// Rename sheet `idx` to `name` (trimmed), as the sheet tab's rename
+    /// does: `SheetPackage::rename_sheet` follows the refs inside the
+    /// workbook (and declines a name already taken); a chart this session
+    /// authored isn't in there yet, and would save pointing at a sheet name
+    /// that no longer exists, so it follows here. False when declined.
+    /// The rename bar and control's `sheet.rename` (#2327) both call it.
+    fn rename_sheet(&mut self, idx: usize, name: &str) -> bool {
+        let old = self.pkg.workbook.sheets.get(idx).map(|s| s.name.clone());
+        if !self.pkg.rename_sheet(idx, name) {
+            return false;
+        }
+        if let Some(old) = old {
+            let new = name.trim().to_string();
+            for c in &mut self.charts {
+                gridcore::edit::rename_sheet_in_chart(&mut c.data, &old, &new);
+            }
+        }
+        true
+    }
+
     /// Add sheet `name` (its part, relationship and `<sheet>` element, as
     /// [`gridcore::xlsx::SheetPackage::add_sheet`] does) as one undo step,
     /// and switch to it. Returns its index.
@@ -3622,33 +3657,16 @@ impl SheetView {
             self.end_cell_edit();
             return false;
         }
-        // The cell the buffer would be written to (#1054). No editor opens
-        // on a locked cell of a protected sheet, and Protect Sheet commits
-        // first, so this is the backstop: whatever leaves an editor open,
-        // nothing is written into a locked cell (#2230).
-        if self.entry_locked(origin) {
-            self.entry_error = Some(crate::sheet_goto::SHEET_PROTECTED.into());
-            return false;
-        }
-        if let Err(e) = gridcore::entry::check_len(buf) {
-            self.entry_error = Some(e.to_string());
-            return false;
-        }
-        let (s, r, c) = origin;
-        if let Some(e) = self.formula_error(s, (r, c, r, c), buf) {
-            self.entry_error = Some(e);
-            return false;
-        }
         let buf = buf.to_string();
+        let (s, r, c) = origin;
         let ctx = self.typed_ctx();
-        let cell =
-            gridcore::entry::entry_cell_ctx(&mut self.pkg.workbook, s, r, c, &buf, &ctx).ok();
-        // Part of an array: refused, as Excel refuses it, the editor kept.
-        if let Some(cell) = &cell {
-            if self.refuses(s, &[(r, c, cell.clone())]) {
+        let cell = match self.checked_entry(origin, &buf, &ctx) {
+            Ok(cell) => cell,
+            Err(e) => {
+                self.entry_error = Some(e);
                 return false;
             }
-        }
+        };
         // The cell's data-validation rule: a breaking entry waits for its
         // alert, the editor kept with the text.
         if let Some(cell) = &cell {
@@ -3673,6 +3691,42 @@ impl SheetView {
             self.table_autocorrect(s, (r, c));
         }
         true
+    }
+
+    /// The cell typing `text` into `origin` writes (`None` when the entry
+    /// reads as nothing to write), or why it is refused, the editor kept:
+    /// a locked cell of a protected sheet (#1054, #2230), an over-long
+    /// entry, an unfinished formula, or part of an array, as Excel refuses
+    /// them. The commit and control's `cell.set`/`range.set` (#2327) both
+    /// ask here; the data-validation rule is asked after
+    /// ([`Self::dv_refusal`]). `ctx` reads the entry: typing's own
+    /// ([`Self::typed_ctx`]) shifts a number by the fixed decimal places.
+    fn checked_entry(
+        &mut self,
+        origin: (usize, u32, u32),
+        text: &str,
+        ctx: &gridcore::entry::EntryCtx,
+    ) -> Result<Option<gridcore::sheet::Cell>, String> {
+        // The cell the buffer would be written to (#1054). No editor opens
+        // on a locked cell of a protected sheet, and Protect Sheet commits
+        // first, so this is the backstop: whatever leaves an editor open,
+        // nothing is written into a locked cell (#2230).
+        if self.entry_locked(origin) {
+            return Err(crate::sheet_goto::SHEET_PROTECTED.into());
+        }
+        gridcore::entry::check_len(text).map_err(|e| e.to_string())?;
+        let (s, r, c) = origin;
+        if let Some(e) = self.formula_error(s, (r, c, r, c), text) {
+            return Err(e);
+        }
+        let cell = gridcore::entry::entry_cell_ctx(&mut self.pkg.workbook, s, r, c, text, ctx).ok();
+        // Part of an array: refused, as Excel refuses it.
+        if let Some(cell) = &cell
+            && self.refuses(s, &[(r, c, cell.clone())])
+        {
+            return Err(gridcore::engine::PART_OF_ARRAY.into());
+        }
+        Ok(cell)
     }
 
     /// Excel's table AutoCorrect after an entry was typed at `at` on sheet
@@ -3729,18 +3783,11 @@ impl SheetView {
         then: Option<DvThen>,
         step: SheetStep,
     ) -> bool {
-        let (s, r, c) = origin;
+        let (_, r, c) = origin;
         let Some(cell) = cells.iter().find(|(cr, cc, _)| (*cr, *cc) == (r, c)) else {
             return false;
         };
-        let Some(violation) = gridcore::validation::check_entry(
-            &mut self.pkg.workbook,
-            s,
-            r,
-            c,
-            &cell.2,
-            self.engine.clock,
-        ) else {
+        let Some(violation) = self.dv_refusal(origin, &cell.2) else {
             return false;
         };
         self.entry_error = Some(violation.message.clone());
@@ -3752,6 +3799,17 @@ impl SheetView {
             step,
         });
         true
+    }
+
+    /// How `cell`, entered into `origin`, breaks that cell's
+    /// data-validation rule, if it does: the alert's question, which the
+    /// commit holds the entry for and control's writes refuse with (#2327).
+    fn dv_refusal(
+        &mut self,
+        (s, r, c): (usize, u32, u32),
+        cell: &gridcore::sheet::Cell,
+    ) -> Option<gridcore::validation::Violation> {
+        gridcore::validation::check_entry(&mut self.pkg.workbook, s, r, c, cell, self.engine.clock)
     }
 
     /// Yes or OK on a data-validation alert: the held entry goes in as one
@@ -4631,8 +4689,6 @@ impl SheetView {
     /// is protected or an insert would push data off it (`entry_error` says
     /// which).
     fn structural_edit(&mut self, op: StructOp) -> bool {
-        use gridcore::edit;
-
         if self.sheet().is_protected() {
             self.entry_error = Some(STRUCT_PROTECTED.into());
             return false;
@@ -4643,8 +4699,26 @@ impl SheetView {
             self.dv_pending = None;
             return false;
         }
-        let s = self.active;
-        let (r0, c0, r1, c1) = self.range();
+        let (s, range) = (self.active, self.range());
+        self.structural_edit_at(s, range, op)
+    }
+
+    /// [`Self::structural_edit`] of the rows (or columns) `range` touches on
+    /// sheet `s`, with no editor open: the selection's, or control's
+    /// `row.*`/`col.*` (#2327). False, with `entry_error` saying why, on a
+    /// protected sheet or an insert that would push data off it.
+    fn structural_edit_at(
+        &mut self,
+        s: usize,
+        (r0, c0, r1, c1): (u32, u32, u32, u32),
+        op: StructOp,
+    ) -> bool {
+        use gridcore::edit;
+
+        if self.pkg.workbook.sheets[s].is_protected() {
+            self.entry_error = Some(STRUCT_PROTECTED.into());
+            return false;
+        }
         let (rows, cols) = (r1 - r0 + 1, c1 - c0 + 1);
         // An insert as wide as the sheet (Insert Col on whole rows) would
         // push the data off its far edge: Excel refuses it.
@@ -5636,6 +5710,37 @@ impl CommentDraft {
 }
 
 impl DocTab {
+    /// One host edit of this document (a ribbon command, a ruler drag, a
+    /// paste, a control verb, #2327): `f` runs on the header/footer editor
+    /// while one is open, else on the body's, and answers what it returns
+    /// with whether it changed anything; a change marks the tab dirty
+    /// ([`DocTab::mark_dirty`]). `None`, and nothing happens, on a tab that
+    /// is not a document.
+    fn edit_with<R>(&mut self, f: impl FnOnce(&mut Editor) -> (R, bool)) -> Option<R> {
+        // Bold and Italic read the package's styles (#1427).
+        self.sync_editor_styles();
+        // Route to the header/footer editor while it's open, else the body.
+        // A host edit never grows the typing (or deleting) run before it:
+        // it is a step of its own, which also makes a Repeat record of
+        // that typing stale (#618).
+        let (out, changed) = if let Some(hf) = self.hf_edit.as_mut() {
+            hf.editor.break_undo_group();
+            f(&mut hf.editor)
+        } else if let Surface::Doc(ed) = &mut self.surface {
+            ed.break_undo_group();
+            let out = f(ed);
+            // A merge field the edit added shows the previewed record too.
+            ed.refresh_merge_preview();
+            out
+        } else {
+            return None;
+        };
+        if changed {
+            self.mark_dirty();
+        }
+        Some(out)
+    }
+
     /// Hand the body and the open header/footer editor the package's styles
     /// part, so Bold and Italic toggle over what the table, paragraph and
     /// character styles give (#1427). Free while the part is unchanged.
@@ -5970,6 +6075,9 @@ struct Docxy {
     /// Keep a workbook's last AutoRecover copy as a draft when it is closed
     /// with Don't Save (#613).
     keep_drafts: bool,
+    /// Allow control by agents (MCP, #2327): the normal control server runs.
+    /// Shared by every window, as the control server is the app's.
+    agent_control: bool,
     /// File › Options › Advanced › Editing for every sheet tab (#672),
     /// persisted in `session.json`: the source of truth. Each `SheetView`
     /// keeps a copy that [`stamp_edit_opts`] refreshes on restore, on a
@@ -6258,6 +6366,11 @@ struct Docxy {
     sheet_rename: Option<SheetRename>,
     /// The sheet's Name Box while it has the keyboard (#1343).
     name_box: Option<NameBoxEdit>,
+    /// Native dialogs shown on the Deferred route (Windows) and not yet
+    /// answered (#2327). Control requests wait unanswered while one is up
+    /// (foreground tasks wait, #2195); one that runs anyway, when another
+    /// window's move or resize loop drains the queue, is refused.
+    native_dialogs: u32,
     /// The Home ribbon's Font or Font Size box while it has the keyboard (#1344).
     font_box: Option<FontBoxEdit>,
     /// File > Info's Title, Tags or Author field while it has the keyboard (#1364).
@@ -16800,6 +16913,7 @@ fn write_session_with(
         ask_on_close: prefs.ask_on_close,
         autorecover_minutes: prefs.autorecover_minutes,
         keep_drafts: prefs.keep_drafts,
+        agent_control: prefs.agent_control,
         sheet_editing: format!(
             "{}{}{}",
             prefs.edit_opts.to_lines(),
@@ -17087,6 +17201,7 @@ mod session_union_tests {
             ask_on_close: false,
             autorecover_minutes: 10,
             keep_drafts: true,
+            agent_control: true,
             edit_opts: EditOptions::default(),
             custom_lists: vec![],
             autocorrect: String::new(),
@@ -19031,6 +19146,7 @@ impl Docxy {
         );
         this.autorecover_minutes = session.autorecover_minutes;
         this.keep_drafts = session.keep_drafts;
+        this.agent_control = session.agent_control;
         this.edit_opts = EditOptions::from_text(&session.sheet_editing);
         this.custom_lists = gridcore::options::custom_lists_from_text(&session.sheet_editing);
         stamp_edit_opts(&mut this.tabs, this.edit_opts);
@@ -19112,6 +19228,7 @@ impl Docxy {
             quit_ready: false,
             autorecover_minutes: recover::DEFAULT_MINUTES,
             keep_drafts: true,
+            agent_control: true,
             edit_opts: EditOptions::default(),
             autocorrect: Default::default(),
             user_name: String::new(),
@@ -19217,6 +19334,7 @@ impl Docxy {
             sheet_pick: None,
             sheet_rename: None,
             name_box: None,
+            native_dialogs: 0,
             font_box: None,
             info_edit: None,
             info_note: None,
@@ -19314,6 +19432,7 @@ impl Docxy {
             ask_on_close: self.ask_on_close,
             autorecover_minutes: self.autorecover_minutes,
             keep_drafts: self.keep_drafts,
+            agent_control: self.agent_control,
             edit_opts: self.edit_opts,
             custom_lists: self.custom_lists.clone(),
             autocorrect: self.autocorrect.to_lines(),
@@ -19860,6 +19979,30 @@ impl Docxy {
         cx.notify();
     }
 
+    /// Settings' "Allow control by agents (MCP)" (#2327): off stops the
+    /// normal control server and removes its discovery file, on starts it
+    /// again. A harness instance's own server stays whatever it says.
+    pub(crate) fn set_agent_control(
+        &mut self,
+        on: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.agent_control = on;
+        self.share_with_windows(cx, |d| d.agent_control = on);
+        self.persist(cx);
+        if !self.harness {
+            if !on {
+                windows::drop_agent_links(cx);
+            } else if !windows::has_agent_link(cx)
+                && let Err(e) = control::start_agent_control(&config_root(), window, cx)
+            {
+                self.set_status(format!("control by agents is unavailable: {e}"));
+            }
+        }
+        cx.notify();
+    }
+
     /// Settings' "Sheet editing" group (#672): Excel's File › Options ›
     /// Advanced › Editing switches as checkboxes, the Enter direction as a
     /// button that cycles it, and the places as -/+ steppers. Rows that only
@@ -20285,6 +20428,7 @@ impl Docxy {
             ask_on_close,
             autorecover_minutes,
             keep_drafts,
+            agent_control,
             edit_opts,
             custom_lists,
             autocorrect,
@@ -20294,6 +20438,7 @@ impl Docxy {
         let mut this = Self::build(tabs, 0, theme_pref, ask_on_close, cx);
         this.autorecover_minutes = autorecover_minutes;
         this.keep_drafts = keep_drafts;
+        this.agent_control = agent_control;
         this.edit_opts = edit_opts;
         this.custom_lists = custom_lists;
         this.autocorrect = autocorrect;
@@ -29424,23 +29569,10 @@ impl Docxy {
             return self.refocus(window, cx);
         }
         if let Some(tab) = self.tabs.get_mut(self.active) {
-            // Bold and Italic read the package's styles (#1427).
-            tab.sync_editor_styles();
-            // Route to the header/footer editor while it's open, else the body.
-            // A host edit never grows the typing (or deleting) run before it:
-            // it is a step of its own, which also makes a Repeat record of
-            // that typing stale (#618).
-            if let Some(hf) = tab.hf_edit.as_mut() {
-                hf.editor.break_undo_group();
-                f(&mut hf.editor);
-                tab.mark_dirty();
-            } else if let Surface::Doc(ed) = &mut tab.surface {
-                ed.break_undo_group();
+            tab.edit_with(|ed| {
                 f(ed);
-                // A merge field the edit added shows the previewed record too.
-                ed.refresh_merge_preview();
-                tab.mark_dirty();
-            }
+                ((), true)
+            });
         }
         self.refocus(window, cx);
     }
@@ -48074,6 +48206,29 @@ impl Docxy {
                 .when_some(self.trusted_error.clone(), |d, e| {
                     d.child(div().text_size(px(12.)).text_color(fg).child(e))
                 })
+                // "Allow control by agents (MCP)" (#2327): the control
+                // server `suite --mcp` talks to, on by default. Last, so the
+                // rows above keep their places.
+                .child(
+                    div()
+                        .id("bs-agent-control")
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .mt_2()
+                        .py_1()
+                        .cursor_pointer()
+                        .rounded_sm()
+                        .hover(|d| d.bg(sidebar))
+                        .child(check(self.agent_control))
+                        .child(div().text_color(fg).child("Allow control by agents (MCP)"))
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.set_agent_control(!this.agent_control, window, cx);
+                        })),
+                )
+                .child(div().text_size(px(11.)).text_color(dim).child(
+                    "Lets an AI agent on this computer read and edit the open tabs through suite --mcp. Off stops the control server.",
+                ))
                 .into_any_element()
         };
 
@@ -54979,6 +55134,7 @@ struct MovedPrefs {
     ask_on_close: bool,
     autorecover_minutes: u32,
     keep_drafts: bool,
+    agent_control: bool,
     edit_opts: EditOptions,
     custom_lists: Vec<Vec<String>>,
     autocorrect: std::rc::Rc<gridcore::autocorrect::AutoCorrect>,
@@ -54993,6 +55149,7 @@ impl MovedPrefs {
             ask_on_close: d.ask_on_close,
             autorecover_minutes: d.autorecover_minutes,
             keep_drafts: d.keep_drafts,
+            agent_control: d.agent_control,
             edit_opts: d.edit_opts,
             custom_lists: d.custom_lists.clone(),
             autocorrect: d.autocorrect.clone(),
@@ -55218,6 +55375,16 @@ pub fn run(extensions: ext::Extensions) {
     if let Some(code) = pdf_view::worker::child_main(&std::env::args_os().collect::<Vec<_>>()) {
         std::process::exit(code);
     }
+    // `--mcp` and `install skill` (#2327): an agent's way in, before the
+    // crash hook, the control server or any window. `--mcp` serves MCP over
+    // stdio for the running suite; it never starts one.
+    let mounted = extensions
+        .as_ref()
+        .map_or_else(Vec::new, |e| e.control.clone());
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if let Some(code) = control_tools::agent_mode(&args, &config_root(), mounted) {
+        std::process::exit(code);
+    }
     // `--version`: the build block, before the crash hook, the control server or
     // any window (#1023).
     if harness::parse_args(std::env::args_os().skip(1)).version {
@@ -55266,11 +55433,15 @@ pub fn run(extensions: ext::Extensions) {
                 std::process::exit(2);
             }
         }
+    } else if !control::saved_agent_control(&config_root()) {
+        // "Allow control by agents (MCP)" is off (#2327): no server, no
+        // discovery file.
+        None
     } else {
         match harness::start(&config_root(), false) {
             Ok(pair) => Some(pair),
             Err(e) => {
-                let msg = format!("docxy: Project control unavailable: {e}");
+                let msg = format!("docxy: control by agents is unavailable: {e}");
                 eprintln!("{msg}");
                 crashlog::startup(&config_root(), &msg);
                 None
@@ -55329,6 +55500,15 @@ pub fn run(extensions: ext::Extensions) {
                     .any(|k| k.id == ext_fixture::KIND_ID)
                 {
                     extensions.kinds.push(ext_fixture::kind(ribbon));
+                }
+                // Its control namespace too (#2327), unless the build has
+                // one by that name.
+                if !extensions
+                    .control
+                    .iter()
+                    .any(|n| n.namespace == ext_fixture::KIND_ID)
+                {
+                    extensions.control.push(ext_fixture::control_namespace());
                 }
             }
             // A kind left out is said as a plugin that does not load is.

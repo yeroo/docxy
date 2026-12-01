@@ -464,7 +464,8 @@ fn each_agent_edit_is_undoable_and_changes_only_its_inactive_target() {
             Effect {
                 repaint: true,
                 activity: true,
-                focus: None
+                focus: None,
+                ..Effect::default()
             }
         );
         assert_eq!(snapshot(&tabs[0]), untouched);
