@@ -422,7 +422,7 @@ fn write(v: &mut SheetView, verb: &str, args: &Json) -> Result<Written, String> 
                 let json = Json::obj(vec![("name", Json::Str(name.trim().into()))]);
                 return Ok(written(json, false));
             }
-            if !rename_sheet(v, si, name) {
+            if !v.rename_sheet(si, name) {
                 return Err(format!(
                     "sheet.rename: a sheet is already named '{}'",
                     name.trim()
@@ -625,13 +625,6 @@ fn structural(v: &mut SheetView, verb: &str, args: &Json) -> Result<Json, String
         "deleted"
     };
     Ok(Json::obj(vec![(key, Json::Num(count as f64))]))
-}
-
-/// Rename sheet `si` as the sheet tab's rename does
-/// ([`crate::close::commit_rename_buffer`]'s rename): formulas and charts
-/// follow. False when another sheet has the name.
-fn rename_sheet(v: &mut SheetView, si: usize, name: &str) -> bool {
-    v.rename_sheet(si, name)
 }
 
 // ---- arguments and JSON -----------------------------------------------------

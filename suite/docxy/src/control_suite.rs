@@ -90,6 +90,10 @@ fn any_tab(tabs: &[DocTab], active: usize, arg: Option<&Json>) -> Result<usize, 
     }
 }
 
+/// What a `close` without `discard` says on a PDF whose form field is
+/// being typed in.
+pub(crate) const PDF_FIELD_OPEN: &str = "a PDF form field is being filled in: finish it first";
+
 /// What a save or a `close` without `discard` says on a Project whose
 /// cell the person is editing.
 pub(crate) const PROJECT_CELL_OPEN: &str =
@@ -104,6 +108,7 @@ pub(crate) fn typing_check(tab: &DocTab) -> Result<(), String> {
         Surface::Sheet(_) => crate::control_sheet::refuse_open_entry(tab),
         Surface::Project(v) if v.cell.is_some() => Err(PROJECT_CELL_OPEN.into()),
         Surface::Doc(_) if tab.hf_edit.is_some() => Err(crate::control_doc::HF_OPEN.into()),
+        Surface::Pdf(v) if v.typing_in_field() => Err(PDF_FIELD_OPEN.into()),
         _ => Ok(()),
     }
 }
@@ -243,15 +248,15 @@ impl Docxy {
         if writes && let Err(e) = self.refuse_under_dialog() {
             return Some(Err(e));
         }
-        // The comment bar and the rename bar name a cell and a sheet by
-        // position: before rows, columns or sheets move under them on the
-        // tab in front, they commit, as the ribbon's Insert and Delete and
-        // the sheet tabs' commands commit them (#1292).
+        // The comment bar, the rename bar and the sheet's other bars name
+        // cells and sheets by position: while one is open on the tab in
+        // front, a verb that moves rows, columns or sheets under it waits,
+        // and nothing commits for the person.
         if crate::control_sheet::moves_cells(verb)
-            && resolve_tab(&self.tabs, self.active, args.get("tab"), Want::Sheet) == Ok(self.active)
+            && let Ok(i) = resolve_tab(&self.tabs, self.active, args.get("tab"), Want::Sheet)
+            && let Err(e) = self.window_typing_check(i)
         {
-            self.sheet_comment_bar_leave();
-            self.sheet_rename_commit(false, cx);
+            return Some(Err(e));
         }
         let outcome = doc_verb(&mut self.tabs, self.active, verb, args, policy)
             .or_else(|| sheet_verb(&mut self.tabs, self.active, verb, args));
@@ -263,6 +268,16 @@ impl Docxy {
         }
         self.dispatch_project(verb, args, window, cx)
             .map(|r| r.map(Reply::Now))
+    }
+
+    /// Why tab `i` waits for the person at the window's level: the buffers
+    /// a close of the tab in front commits or drops
+    /// ([`Docxy::open_dialog_buffer`]). Other tabs have none.
+    fn window_typing_check(&self, i: usize) -> Result<(), String> {
+        match self.open_dialog_buffer() {
+            Some(why) if i == self.active => Err(why.into()),
+            _ => Ok(()),
+        }
     }
 
     /// What a verb's [`Effect`] asks of the window: Word's, Sheet's and
@@ -338,6 +353,9 @@ impl Docxy {
                 let i = any_tab(&self.tabs, self.active, args.get("tab"))?;
                 let discard = args.get("discard").and_then(Json::as_bool).unwrap_or(false);
                 close_check(&self.tabs[i], discard)?;
+                if !discard {
+                    self.window_typing_check(i)?;
+                }
                 let row = tab_row(&self.tabs, i, self.active);
                 let before = self.tabs.len();
                 // A tab that turns dirty as its close commits a pending entry

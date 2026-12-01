@@ -340,3 +340,38 @@ fn a_comment_being_written_refuses_writes() {
     assert!(!tabs[0].dirty);
     call(&mut tabs, "doc.read", "{}").unwrap();
 }
+
+/// Replace All keeps the person's caret on its character: past the matches
+/// before it in its paragraph, and a selection elsewhere survives.
+#[test]
+fn replace_all_keeps_the_caret_on_its_character() {
+    let mut tabs = vec![word()];
+    // "Gamma": the caret before its second "m", the selection from "B|eta".
+    ed_mut(&mut tabs[0]).caret = Caret::top(2, 3);
+    ed_mut(&mut tabs[0]).anchor = Some(Caret::top(1, 1));
+    let (reply, _) = call(
+        &mut tabs,
+        "doc.replace-all",
+        r#"{"query":"a","text":"XY","case_sensitive":true}"#,
+    )
+    .unwrap();
+    assert_eq!(reply.get("replaced").and_then(Json::as_usize), Some(4));
+    assert_eq!(texts(&tabs[0])[2], "GXYmmXY");
+    // One "a" (one character) became "XY" before it: one further on, still
+    // before the second "m".
+    assert_eq!(editor(&tabs[0]).caret, Caret::top(2, 4));
+    assert_eq!(editor(&tabs[0]).anchor, Some(Caret::top(1, 1)));
+
+    // A caret inside a match goes to its start.
+    let mut tabs = vec![word()];
+    ed_mut(&mut tabs[0]).caret = Caret::top(2, 2);
+    call(
+        &mut tabs,
+        "doc.replace-all",
+        r#"{"query":"amm","text":"o"}"#,
+    )
+    .unwrap();
+    assert_eq!(texts(&tabs[0])[2], "Goa");
+    assert_eq!(editor(&tabs[0]).caret, Caret::top(2, 1));
+    assert_eq!(editor(&tabs[0]).anchor, None);
+}

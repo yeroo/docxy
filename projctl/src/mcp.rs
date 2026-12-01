@@ -5,7 +5,7 @@
 //! [`tool_verb_for`] give it under another prefix (the suite's `project`).
 
 use ctlcore::json::Json;
-use ctlcore::mcp::{item_ty, prop, prop_array, tool};
+use ctlcore::mcp::{item_ty, prop, prop_array, prop_types, tool};
 
 /// The prefix the table is written with.
 const OWN_PREFIX: &str = "yppxy";
@@ -799,17 +799,6 @@ fn resource_fields() -> Vec<(&'static str, Json)> {
         ),
         ("notes", text("Notes; null clears.")),
     ]
-}
-
-/// A JSON-schema property that accepts any of `types`.
-fn prop_types(types: &[&str], desc: &str) -> Json {
-    Json::obj(vec![
-        (
-            "type",
-            Json::Arr(types.iter().map(|t| Json::Str((*t).into())).collect()),
-        ),
-        ("description", Json::Str(desc.into())),
-    ])
 }
 
 #[cfg(test)]

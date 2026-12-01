@@ -7,7 +7,7 @@ use crate::control::{Effect, Want, resolve_tab};
 use crate::*;
 use ctlcore::json::Json;
 use docxcore::agent;
-use docxcore::editor::Caret;
+use docxcore::editor::{Caret, FoundMatch, Match};
 
 /// What a write verb says while the header or footer is open for editing:
 /// the keys go to it, so an edit or undo of the body would land where the
@@ -459,7 +459,7 @@ fn write(tab: &mut DocTab, verb: &str, args: &Json) -> Result<(Json, Effect), St
             // alone and counted.
             let (replaced, read_only) = tab
                 .edit_with(|ed| {
-                    let (n, ro) = ed.replace_all_visible(query, text, case_sensitive);
+                    let (n, ro) = replace_all_keeping_caret(ed, query, text, case_sensitive);
                     ((n, ro), n > 0)
                 })
                 .unwrap_or_default();
@@ -577,6 +577,51 @@ fn follow(c: &Caret, span: Span, delta: isize) -> Option<Caret> {
         return Some(moved);
     }
     None
+}
+
+/// The ribbon's Replace All ([`Editor::replace_all_visible`]'s matches and
+/// replace, one undo step), the person's caret and selection kept on their
+/// text: each moves by what the matches before it in its paragraph grew
+/// or shrank, and one inside a match goes to its start. The number
+/// replaced and the read-only matches left alone.
+fn replace_all_keeping_caret(
+    ed: &mut Editor,
+    query: &str,
+    with: &str,
+    case_sensitive: bool,
+) -> (usize, usize) {
+    let (caret, anchor) = (ed.caret.clone(), ed.anchor.clone());
+    let (editable, read_only): (Vec<FoundMatch>, Vec<FoundMatch>) = ed
+        .find_visible(query, case_sensitive)
+        .into_iter()
+        .partition(|m| m.editable);
+    let matches: Vec<Match> = editable.iter().map(FoundMatch::to_match).collect();
+    let replaced = ed.replace_matches(matches.clone(), with);
+    if replaced > 0 {
+        let width = with.chars().count();
+        ed.caret = past_matches(&caret, &matches, width);
+        ed.anchor = anchor.map(|a| past_matches(&a, &matches, width));
+        ed.clamp();
+    }
+    (replaced, read_only.len())
+}
+
+/// Where `c` is once every match of `matches` (offsets before the
+/// replace) became `width` characters: past those before it in its
+/// paragraph, at the start of one it was inside.
+fn past_matches(c: &Caret, matches: &[Match], width: usize) -> Caret {
+    let mut offset = c.offset as isize;
+    for m in matches.iter().filter(|m| m.path == c.path) {
+        if m.end <= c.offset {
+            offset += width as isize - (m.end - m.start) as isize;
+        } else if m.start < c.offset {
+            offset += m.start as isize - c.offset as isize;
+        }
+    }
+    Caret {
+        path: c.path.clone(),
+        offset: offset.max(0) as usize,
+    }
 }
 
 /// Run `f` on the body editor as one host edit ([`DocTab::edit_with`]) and

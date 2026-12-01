@@ -167,6 +167,18 @@ pub fn tool(name: &str, description: &str, props: Vec<(&str, Json)>, required: &
     ])
 }
 
+/// A JSON-schema property that accepts any of `types`:
+/// `{"type": [types…], "description": desc}` (an index or a name, say).
+pub fn prop_types(types: &[&str], desc: &str) -> Json {
+    Json::obj(vec![
+        (
+            "type",
+            Json::Arr(types.iter().map(|t| Json::Str((*t).into())).collect()),
+        ),
+        ("description", Json::Str(desc.into())),
+    ])
+}
+
 /// A JSON-schema property for an array-typed arg: `{"type":"array",
 /// "items":items,"description":desc}` — [`prop`]'s scalar `{type,
 /// description}` shape can't express a nested `items` schema, which a few

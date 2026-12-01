@@ -15,10 +15,11 @@ notes here as `##` sections. The user-facing page is `docs/suite-control.md`.
   Word (`control_doc::doc_verb`), Sheet (`control_sheet::sheet_verb`), then
   Project (`dispatch_project`). Bare `find` is Project's alone (yppxy's
   bridge forwards it); Sheet's is `sheet.find`.
-- Before a verb that moves rows, columns or sheets (`control_sheet::
-  moves_cells`) on the tab in front, the dispatch commits the comment bar
-  and the rename bar, as `sheet_structural` does: both name a position. A
-  Sheet `Effect` names its tab (`edited_tab`), so `sheets_moved` drops the
+- A verb that moves rows, columns or sheets (`control_sheet::moves_cells`)
+  on the tab in front, and a `close` without `discard` of it, refuse while
+  a window buffer is open (`Docxy::open_dialog_buffer`, beside
+  `commit_dialog_buffers_for_exit` in `close.rs`: a buffer that function
+  learns to commit or drop belongs in both). A Sheet `Effect` names its tab (`edited_tab`), so `sheets_moved` drops the
   grid state only when that tab is the active one (`drops_grid_state`).
 - The verb tables are `control_tools::SUITE_VERBS`,
   `control_doc::DOC_VERBS` and `control_sheet::SHEET_VERBS` (verb, read-only);
@@ -38,7 +39,9 @@ notes here as `##` sections. The user-facing page is `docs/suite-control.md`.
   `mark_dirty` only on a change). Control's `edit` keeps the person's caret
   and anchor on their text (`Span`, `follow`: unchanged before the edit,
   shifted by the block-count change after it, to the edit's start inside
-  it). Control wraps each edit in
+  it). `doc.replace-all` is Replace All's find and replace with the caret
+  moved past the matches before it (`replace_all_keeping_caret`). Control
+  wraps each edit in
   `Editor::one_step` (a replace is a delete and an insert to the editor) and
   refuses before editing (`refuse_doc_write`): `mark_dirty`'s
   `protected_rollback` is a backstop, not the gate. Markdown lists take
@@ -51,7 +54,8 @@ notes here as `##` sections. The user-facing page is `docs/suite-control.md`.
   `SheetView::editing` is open, and ends in `DocTab::sheet_edited`.
 - Saves and a `close` without `discard` refuse while the person is typing
   (`control_suite::typing_check`: a cell entry, a Project cell, the header
-  or footer), since the UI's save and close commit it; Don't Save drops it
+  or footer, a PDF form field), since the UI's save and close commit it;
+  the saves commit no window buffer; Don't Save drops it
   with the rest (`close_step` commits, then discards).
 - Suite: `save`/`save-as` decide GPUI-free (`save_check`,
   `save_as_check`, the harness's `save_as_target`) and then call the

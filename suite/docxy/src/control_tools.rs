@@ -9,8 +9,8 @@
 //! serve ([`projctl::mcp`]).
 use crate::ext::{ControlNamespace, ControlTool};
 use ctlcore::json::Json;
-use ctlcore::mcp::{McpServer, annotate, item_array, item_ty, prop, prop_array, tool};
-use std::path::{Path, PathBuf};
+use ctlcore::mcp::{McpServer, annotate, item_array, item_ty, prop, prop_array, prop_types, tool};
+use std::path::Path;
 
 /// The suite's own namespaces: its tool name prefixes.
 pub(crate) const BUILT_IN_NAMESPACES: &[&str] = &["suite", "word", "sheet", "project"];
@@ -69,17 +69,6 @@ fn target_prop() -> (&'static str, Json) {
             "Optional: which running suite to act on (a substring of its instance id, from suite_list) when several are running.",
         ),
     )
-}
-
-/// A JSON-schema property that accepts any of `types`.
-fn prop_types(types: &[&str], desc: &str) -> Json {
-    Json::obj(vec![
-        (
-            "type",
-            Json::Arr(types.iter().map(|t| Json::Str((*t).into())).collect()),
-        ),
-        ("description", Json::Str(desc.into())),
-    ])
 }
 
 /// What a built-in verb's tool says and takes, beyond `tab` and `target`.
@@ -901,11 +890,6 @@ pub(crate) fn all_tools(mounted: &[ControlNamespace]) -> Vec<ToolEntry> {
     out
 }
 
-/// The running suites' discovery directory under config root `root`.
-pub(crate) fn ctl_dir(root: &Path) -> PathBuf {
-    crate::harness::control_dir(root)
-}
-
 /// Run tool `name` with `args` against the suite whose discovery files
 /// are in `dir`: `suite_list` lists them, any other tool's verb goes to the
 /// one `target` names (the only one when there is one), `target` taken out
@@ -944,7 +928,7 @@ pub(crate) fn call_tool(
 /// suite under config root `root`. Opens no window and starts no suite.
 pub(crate) fn serve_mcp(root: &Path, mounted: &[ControlNamespace]) -> std::io::Result<()> {
     let tools = all_tools(mounted);
-    let dir = ctl_dir(root);
+    let dir = crate::harness::control_dir(root);
     let handler = |name: &str, args: &Json| call_tool(&tools, &dir, name, args);
     McpServer {
         name: "suite",

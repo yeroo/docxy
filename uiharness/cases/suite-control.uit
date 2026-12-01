@@ -1,7 +1,8 @@
 # The suite's control verbs (#2327) through the harness's fallthrough to
 # the one dispatch the normal control server uses: the Word and Sheet verbs
 # edit the live tab as one undo step that the keyboard's Undo takes back, a
-# verb that moves rows commits the comment bar first, `doc.save` saves a
+# verb that moves rows and a close wait for the comment and rename bars
+# and commit nothing, `doc.save` saves a
 # tab behind the one in front and leaves it in front, the suite verbs list,
 # make, activate and close tabs, and a namespace an extension mounts (the
 # test extension's `fixture`) answers from its tab's surface, its write
@@ -82,16 +83,33 @@ test issue 2327 new makes a tab and an extension's namespace answers from it
   call tabs.list {}
   assert reply.tabs.0.kind is word
 
-test issue 2327 a row insert by control commits the open comment to its cell first
+test issue 2327 a row insert or close by control waits for the open comment bar
   open copy:../fixtures/basic.xlsx
   click A3
   call ribbon-click {"tab":"Review","command":"New Comment"}
   type On A3
-  call row.insert {"at":0}
-  assert comment_edit is null
-  call comment.list {}
-  assert reply.comments.0.ref is A4
-  call close {"discard":true}
+  call-error row.insert {"at":0} => a comment is being written: post or cancel it first
+  call-error close {} => a comment is being written: post or cancel it first
+  assert comment_edit is On A3
+  assert dirty is false
+  call real-key {"key":"escape"}
+  call close {}
+
+test issue 2327 a close by control waits for the sheet-rename bar and renames nothing
+  open copy:../fixtures/basic.xlsx
+  click E1
+  call real-key {"key":"escape"}
+  call pointer-click {"input":"sheet-tab-rename"}
+  call real-key {"key":"backspace","times":6}
+  call real-type {"text":"Bud"}
+  call-error close {} => a sheet is being renamed: finish or cancel it first
+  call-error sheet.add {} => a sheet is being renamed: finish or cancel it first
+  assert sheet is Sheet1
+  assert dirty is false
+  call field-read {"input":"sheet-tab-rename"}
+  assert reply.value is Bud
+  call real-key {"key":"escape"}
+  call close {}
 
 test issue 2327 doc.save saves a tab behind the one in front and leaves it in front
   open copy:../fixtures/basic.docx

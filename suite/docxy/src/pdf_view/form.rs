@@ -336,6 +336,17 @@ impl PdfView {
         self.form_ops.push_back(Op::SetField { name, value });
     }
 
+    /// Whether a field's text is being typed that [`Self::commit_focus`]
+    /// would fill in (#2327): an agent's close waits for it.
+    pub(crate) fn typing_in_field(&self) -> bool {
+        self.focus.as_ref().is_some_and(|focus| {
+            focus
+                .edit
+                .as_ref()
+                .is_some_and(|edit| edit.text != self.expected_text(focus.field))
+        })
+    }
+
     /// The typed text goes in, when it differs from the field's value.
     pub(crate) fn commit_focus(&mut self) {
         let Some(focus) = self.focus.as_ref() else {

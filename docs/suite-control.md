@@ -219,18 +219,27 @@ A verb refuses what the UI refuses, in the UI's words, and changes nothing:
 
 `save`, `save-as`, `doc.save`, `wb.save` and a `close` without `discard`
 wait the same way while the person has a workbook's cell entry, a Project
-cell or the header or footer open: the UI's save and close would commit what
-they are typing. A Word write also waits while a new comment is being
-written (`a comment is being written: post or cancel it first`).
+cell or the header or footer open, and a `close` also while a PDF form field
+is being filled in: the UI's save and close would commit what they are
+typing. A Word write also waits while a new comment is being written (`a
+comment is being written: post or cancel it first`).
 
-A Word write keeps the person's caret and selection on their own text: an
-edit before them moves them with it, one after them leaves them, and one over
-them puts the caret at the edit's start.
+On the tab in front, a `close` without `discard`, and a verb that moves rows,
+columns or sheets (`row.*`, `col.*`, `sheet.add`, `sheet.remove`,
+`sheet.rename`), wait while the person has the sheet's comment bar, the
+sheet-rename bar, a File › Info property, a range field or a rule or
+row-height bar open: the close would commit or drop it, and the cells and
+sheets it names would move. Nothing is committed for the person.
+
+`doc.replace-range`, `doc.insert`, `doc.append`, `doc.format`,
+`doc.set-style` and `doc.replace-all` keep the person's caret and selection
+on their own text: an edit before them moves them with it, one after them
+(or a format) leaves them, and one over them puts the caret at the edit's
+start, with no selection. `doc.undo` and `doc.redo` move the caret as the
+ribbon's Undo and Redo do.
 
 A write that changes nothing (a `range.clear` of empty cells, a rename to
-the same name) leaves the tab clean and takes no undo step. On the tab in
-front, a verb that moves rows, columns or sheets first commits the comment
-or rename the person has open, as the ribbon's Insert and Delete do.
+the same name) leaves the tab clean and takes no undo step.
 
 A Sheet entry is read as typed text is, without typing's fixed decimal
 places (`5` stays 5).
