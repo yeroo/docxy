@@ -6367,8 +6367,9 @@ struct Docxy {
     /// The sheet's Name Box while it has the keyboard (#1343).
     name_box: Option<NameBoxEdit>,
     /// Native dialogs shown on the Deferred route (Windows) and not yet
-    /// answered (#2327): the control pump serves verbs meanwhile, and its
-    /// tab verbs wait for them.
+    /// answered (#2327). Control requests wait unanswered while one is up
+    /// (foreground tasks wait, #2195); one that runs anyway, when another
+    /// window's move or resize loop drains the queue, is refused.
     native_dialogs: u32,
     /// The Home ribbon's Font or Font Size box while it has the keyboard (#1344).
     font_box: Option<FontBoxEdit>,

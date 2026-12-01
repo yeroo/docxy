@@ -65,6 +65,7 @@ fn every_served_verb_has_its_tool_with_the_right_hints() {
     }
     for verb in [
         "close",
+        "save",
         "save-as",
         "doc.save",
         "wb.save",

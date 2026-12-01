@@ -191,6 +191,8 @@ test issue 2327 the tab verbs wait while the Name Box is being typed in
   call real-type {"text":"B7"}
   call-error tab.activate {"tab":0} => a box on the ribbon is being typed in: finish or cancel it first
   call-error new {"kind":"sheet"} => a box on the ribbon is being typed in: finish or cancel it first
+  call-error proj.new {} => a box on the ribbon is being typed in: finish or cancel it first
+  call-error proj.open {"path":"/nowhere/plan.yppx"} => a box on the ribbon is being typed in: finish or cancel it first
   call field-read {"input":"name-box"}
   assert reply.focused is true
   call real-key {"key":"escape"}

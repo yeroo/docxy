@@ -39,7 +39,8 @@ pub(crate) fn kind_name(kind: Kind) -> &'static str {
     }
 }
 
-/// Tab `i`'s row: `{index, kind, title, path, dirty, active}`, and
+/// Tab `i`'s row: `{index, kind, title, path, dirty, active, read_only}`
+/// (`read_only`: the tab was opened read-only), and
 /// `placeholder` when its body is not drawn (a kind this build has no
 /// surface for, or a file that could not be read).
 pub(crate) fn tab_row(tabs: &[DocTab], i: usize, active: usize) -> Json {
@@ -145,6 +146,66 @@ pub(crate) fn typing_check(tab: &DocTab) -> Result<(), String> {
         Surface::Pdf(v) if v.typing_in_field() => Err(PDF_FIELD_OPEN.into()),
         _ => Ok(()),
     }
+}
+
+/// The `drop_macros` argument of a save: drop what a macro-free type cannot
+/// keep, as Yes on the UI's question does.
+fn drop_macros(args: &Json) -> bool {
+    args.get("drop_macros")
+        .and_then(Json::as_bool)
+        .unwrap_or(false)
+}
+
+/// Tab `i`'s row with its status line, which says what a save left out.
+fn row_with_status(tabs: &[DocTab], i: usize, active: usize) -> Json {
+    with_status(tab_row(tabs, i, active), &tabs[i])
+}
+
+fn with_status(mut json: Json, tab: &DocTab) -> Json {
+    if let Json::Obj(fields) = &mut json {
+        fields.push(("status".into(), Json::Str(tab.status.to_string())));
+    }
+    json
+}
+
+/// Whether saving workbook `tab` to `target` may go ahead: a macro-free
+/// type (`.xlsx`, `.xltx`) drops its macros (`sheet_macro_losses`), which
+/// the UI asks about first (`macro_free_question`); without `drop_macros`
+/// the save is refused in that question's words. Any other tab passes.
+pub(crate) fn macro_check(tab: &DocTab, target: &Path, drop_macros: bool) -> Result<(), String> {
+    let Surface::Sheet(v) = &tab.surface else {
+        return Ok(());
+    };
+    // A name a workbook cannot take is the save's own refusal.
+    let Ok(path) = sheet_save_target(target) else {
+        return Ok(());
+    };
+    let losses = sheet_macro_losses(v, &path);
+    if losses.is_empty() || drop_macros {
+        return Ok(());
+    }
+    Err(format!(
+        "{} Pass drop_macros: true to save without them.",
+        macro_free_question(&losses)
+    ))
+}
+
+/// Write workbook `tab` to `target`, as the Save As dialog's answer does
+/// (`save_sheet_to`); with `drop_macros`, then drop its VB project as Yes
+/// on the macro-free question does (`sheet_save_confirmed`), so a later
+/// save cannot write the macros back.
+pub(crate) fn write_workbook(
+    tab: &mut DocTab,
+    target: &Path,
+    drop_macros: bool,
+) -> Result<(), String> {
+    if !save_sheet_to(tab, target) {
+        return Err(tab.status.to_string());
+    }
+    if drop_macros && let Surface::Sheet(v) = &mut tab.surface {
+        v.pkg.remove_vba_project();
+    }
+    Ok(())
 }
 
 /// What `open` says when `read_only` is asked of a file that does not open
@@ -353,9 +414,9 @@ impl Docxy {
         window_busy_of(self.open_dialog_buffer(), self.tabs.get(self.active))
     }
 
-    /// Why tab `i` waits for the person at the window's level: the buffers
-    /// a close of the tab in front commits or drops
-    /// ([`Docxy::open_dialog_buffer`]). Other tabs have none.
+    /// Why a verb that moves rows, columns or sheets of tab `i` waits:
+    /// anything open on the window ([`Docxy::open_dialog_buffer`]) when `i`
+    /// is the tab in front; other tabs have none.
     fn window_typing_check(&self, i: usize) -> Result<(), String> {
         match self.open_dialog_buffer() {
             Some(why) if i == self.active => Err(why.into()),
@@ -424,8 +485,8 @@ impl Docxy {
                 let i = any_tab(&self.tabs, self.active, args.get("tab"))?;
                 typing_check(&self.tabs[i])?;
                 let target = save_check(&self.tabs[i])?;
-                self.save_tab_to(i, &target, window, cx)?;
-                Ok(tab_row(&self.tabs, i, self.active))
+                self.save_tab_to(i, &target, drop_macros(args), window, cx)?;
+                Ok(row_with_status(&self.tabs, i, self.active))
             }
             "save-as" => {
                 let i = any_tab(&self.tabs, self.active, args.get("tab"))?;
@@ -433,8 +494,8 @@ impl Docxy {
                 let replace = args.get("replace").and_then(Json::as_bool).unwrap_or(false);
                 typing_check(&self.tabs[i])?;
                 let target = save_as_check(&self.tabs[i], raw, replace)?;
-                self.save_tab_to(i, &target, window, cx)?;
-                Ok(tab_row(&self.tabs, i, self.active))
+                self.save_tab_to(i, &target, drop_macros(args), window, cx)?;
+                Ok(row_with_status(&self.tabs, i, self.active))
             }
             "close" => {
                 let i = any_tab(&self.tabs, self.active, args.get("tab"))?;
@@ -521,9 +582,13 @@ impl Docxy {
         &mut self,
         i: usize,
         target: &Path,
+        drop_macros: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
+        // A macro-free type would drop the workbook's macros: the UI asks
+        // first, an agent says so up front (`drop_macros`).
+        macro_check(&self.tabs[i], target, drop_macros)?;
         if let Some(d) = self.tabs[i]
             .dialogs
             .top()
@@ -544,11 +609,11 @@ impl Docxy {
         self.active = i;
         let saved = match self.tabs[i].kind {
             Kind::Xlsx => {
-                if self.save_sheet_as(target, window, cx) {
-                    Ok(())
-                } else {
-                    Err(self.tabs[i].status.to_string())
-                }
+                let prev = self.tabs[i].path.clone();
+                let written = write_workbook(&mut self.tabs[i], target, drop_macros);
+                self.note_recent_if_moved(prev);
+                self.persist(cx);
+                written
             }
             Kind::Project => self.save_project_to(target, window, cx).map(|_| ()),
             _ => {
@@ -593,7 +658,7 @@ impl Docxy {
             Some(_) => return Err("'path' must be a string".into()),
             None => save_check(&self.tabs[i])?,
         };
-        self.save_tab_to(i, &target, window, cx)?;
+        self.save_tab_to(i, &target, drop_macros(args), window, cx)?;
         let info = match want {
             Want::Word => "doc.path",
             _ => "wb.path",
@@ -604,7 +669,7 @@ impl Docxy {
         doc_verb(&mut self.tabs, self.active, info, &args, policy)
             .or_else(|| sheet_verb(&mut self.tabs, self.active, info, &args))
             .expect("a path verb")
-            .map(|(json, _)| json)
+            .map(|(json, _)| with_status(json, &self.tabs[i]))
     }
 
     /// A mounted namespace's verb: `None` when `verb` names no namespace

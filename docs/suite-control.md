@@ -51,7 +51,8 @@ the one exception: both serve the same table (`projctl::mcp`). Every tool
 carries MCP's `annotations`: `readOnlyHint` on reads, `destructiveHint` on
 what deletes, discards or can replace a file (`suite_save_as`,
 `word_doc_save`, `sheet_wb_save` with `replace`, `project_save` with a
-`path`), so a client asks before it runs one.
+`path`) or a workbook's macros (`suite_save` and the others with
+`drop_macros`), so a client asks before it runs one.
 
 Every tool takes an optional `target`: a part of a running suite's instance id
 (`suite_list`) when several run. The Word, Sheet, Project and mounted tools
@@ -74,7 +75,7 @@ focus chose).
 | `suite_tab_activate` | `tab.activate` | — | Bring a tab to the front, as a click on it does. |
 | `suite_open` | `open` | — | Open a file as File > Open does (any type the suite opens: Word, workbook, Project, PDF, ...), and bring its tab to the front; a file already open … |
 | `suite_new` | `new` | — | Make a new tab, as File > New does. |
-| `suite_save` | `save` | — | Save a tab to its own file, as Save does. |
+| `suite_save` | `save` | destructive | Save a tab to its own file, as Save does. |
 | `suite_save_as` | `save-as` | destructive | Save a tab under a new name, as Save As does; the type follows the extension. |
 | `suite_close` | `close` | destructive | Close a tab. |
 | `suite_window_activate` | `window.activate` | — | Bring the suite's selected window to the front of the desktop. |
@@ -181,7 +182,13 @@ xlsxy's ([agent-control.md](agent-control.md)), with these differences:
 - `doc.replace-all` is the ribbon's Replace All: what Find shows, read-only
   text skipped and counted in `read_only_skipped`.
 - `doc.save` and `wb.save` are `save` (no `path`) or `save-as` (`path`, with
-  `replace`) on that tab, answering its `doc.path` / `wb.path`.
+  `replace`) on that tab, answering its `doc.path` / `wb.path` with its
+  `status`.
+- A workbook saved as a macro-free type (`.xlsx`, `.xltx`) that would drop
+  its macros (a VB project, Excel 4.0 macro sheets) is refused in the
+  UI's question's words unless `drop_macros: true` (`save`, `save-as`,
+  `wb.save`), which saves without them and drops the VB project from the
+  tab, as Yes on the question does.
 - `cell.get` has no `format` object.
 - `range.set` writes nothing when any cell is refused; the error names it.
 - `sheet.remove` answers `{removed, sheets, active}`.
@@ -190,12 +197,12 @@ The suite verbs:
 
 | Verb | Arguments | Answer |
 |---|---|---|
-| `tabs.list` | — | `{tabs: [{index, kind, title, path, dirty, active, read_only, placeholder?}], active}`: `kind` is `word`, `sheet`, `project`, `mail`, `help`, `pdf` or an extension's kind id; `read_only` when a save needs save-as; `placeholder` when the tab's body is not drawn |
+| `tabs.list` | — | `{tabs: [{index, kind, title, path, dirty, active, read_only, placeholder?}], active}`: `kind` is `word`, `sheet`, `project`, `mail`, `help`, `pdf` or an extension's kind id; `read_only` when the tab was opened read-only; `placeholder` when the tab's body is not drawn |
 | `tab.activate` | `{tab}` (any kind) | the tab's row, after bringing it to the front as a click does |
 | `open` | `{path, read_only?}` | the tab's row and `status`: an absolute path opened as File › Open opens it (recorded as a recent file), or a file already open brought to the front as it is; `read_only` opens a workbook read-only and is refused for any other file (`read_only opens only workbooks; open it normally and use save-as to keep the original`) |
 | `new` | `{kind}`: `word`, `sheet`, `project` or an extension's kind id | the new tab's row (File › New) |
-| `save` | `{tab?}` | the row; a tab Save would ask a name for (never saved, read-only, repaired, converted, an imported Word 97-2003 file) is refused: `this tab needs a name: use save-as with a "path"` |
-| `save-as` | `{tab?, path, replace?}` | the row; the type follows the extension, as Save As; a relative path is against the tab's folder; a file that exists, other than the tab's own, is refused unless `replace` |
+| `save` | `{tab?, drop_macros?}` | the row and `status`; a tab Save would ask a name for (never saved, read-only, repaired, converted, an imported Word 97-2003 file) is refused: `this tab needs a name: use save-as with a "path"` |
+| `save-as` | `{tab?, path, replace?, drop_macros?}` | the row and `status`; the type follows the extension, as Save As; a relative path is against the tab's folder; a file that exists, other than the tab's own, is refused unless `replace` |
 | `close` | `{tab?, discard?}` | `{closed: <row>}`; a tab with unsaved changes is refused (`tab has unsaved changes: save it, or pass discard: true`) unless `discard`, which is Don't Save (its changes are lost; a workbook's last AutoRecover copy is kept as a draft when the suite keeps drafts); an extension tab that refuses to close keeps it |
 | `window.activate` | `{token?}` | `{activated: true}`: the selected window to the front; on Linux a `token` (an activation token or startup id another process handed over, #2325) is used for it |
 | `app-info` | — | the build, the plugins and manuals |
@@ -230,9 +237,10 @@ A verb that switches, opens, creates, closes or saves a tab (`tab.activate`,
 Project's `proj.new` and `proj.open`) waits while the person has anything
 open on the window: the sheet's comment bar, the sheet-rename bar, a File ›
 Info property, a range field, a rule or row-height bar, the Name Box or an
-edited Font or Font Size box, a file dialog (a Save As picker that the
-window keeps serving verbs under), or the Project prompt of the tab in
-front. It answers that bar's message,
+edited Font or Font Size box, a file dialog on Windows (requests wait
+unanswered while one is up, see `docs/claude/suite-shell.md`; one that runs
+anyway, when another window's move or resize loop drains the queue, is
+refused), or the Project prompt of the tab in front. It answers that bar's message,
 whichever tab it names. The one exception is a `close` of the tab in front
 with `discard`: its bars go with it, as Don't Save. A verb that moves rows,
 columns or sheets (`row.*`, `col.*`, `sheet.add`, `sheet.remove`,

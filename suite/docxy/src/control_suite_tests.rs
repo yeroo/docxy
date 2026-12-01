@@ -269,3 +269,58 @@ fn a_close_waits_for_a_comment_being_written() {
     );
     assert_eq!(close_check(&tab, true), Ok(()));
 }
+
+/// A workbook with a VB project, as an .xlsm holds it.
+fn vba_sheet(title: &str) -> DocTab {
+    let mut pkg = gridcore::xlsx::new_xlsx();
+    let rels = String::from_utf8_lossy(pkg.part("xl/_rels/workbook.xml.rels").unwrap()).replace(
+        "</Relationships>",
+        r#"<Relationship Id="rId99" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" Target="vbaProject.bin"/></Relationships>"#,
+    );
+    pkg.set_part("xl/_rels/workbook.xml.rels", rels.into_bytes());
+    pkg.set_part("xl/vbaProject.bin", b"VBA".to_vec());
+    let pkg = gridcore::xlsx::load_xlsx(&gridcore::xlsx::save_xlsx_as(
+        &pkg,
+        gridcore::xlsx::SpreadsheetKind::MacroWorkbook,
+    ))
+    .unwrap();
+    assert_eq!(pkg.macro_features(), ["VB project"]);
+    let mut tab = sheet(title);
+    if let Surface::Sheet(v) = &mut tab.surface {
+        v.pkg = pkg;
+    }
+    tab
+}
+
+/// Saving a macro workbook as a macro-free type asks first in the UI: an
+/// agent's save is refused in the question's words and writes nothing,
+/// unless `drop_macros`, which writes it and drops the VB project.
+#[test]
+fn a_save_that_would_drop_macros_needs_drop_macros() {
+    let dir = Scratch::new("macros");
+    let mut tab = vba_sheet("Book1.xlsm");
+    let free = dir.0.join("Free.xlsx");
+    let e = macro_check(&tab, &free, false).unwrap_err();
+    assert!(
+        e.starts_with(
+            "The following features cannot be saved in macro-free workbooks: VB project."
+        ) && e.ends_with("Pass drop_macros: true to save without them."),
+        "{e}"
+    );
+    assert!(!free.exists());
+    // A macro type keeps them, and needs nothing.
+    assert_eq!(macro_check(&tab, &dir.0.join("Kept.xlsm"), false), Ok(()));
+    // With drop_macros: written, and the VB project gone from the tab.
+    assert_eq!(macro_check(&tab, &free, true), Ok(()));
+    write_workbook(&mut tab, &free, true).unwrap();
+    assert!(free.exists());
+    let Surface::Sheet(v) = &tab.surface else {
+        unreachable!()
+    };
+    assert!(!v.pkg.has_vba_project());
+    assert_eq!(
+        macro_check(&tab, &free, false),
+        Ok(()),
+        "nothing left to lose"
+    );
+}

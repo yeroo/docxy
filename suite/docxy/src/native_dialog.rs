@@ -97,8 +97,10 @@ impl Docxy {
                 // ⚠️ Never call `show` before the spawn: here the App is
                 // borrowed, and the dialog's modal loop runs gpui's tasks.
                 let dialog = dialog.owned_by(window);
-                // The control pump keeps serving while it is up: its tab
-                // verbs wait until it is answered (#2327).
+                // While it is up the control pump's requests wait unanswered
+                // (foreground tasks wait, `docs/claude/suite-shell.md`,
+                // #2195); one that runs anyway, when another window's
+                // move or resize loop drains the queue, is refused (#2327).
                 self.native_dialogs += 1;
                 cx.spawn_in(window, async move |this, cx| {
                     // The owner went between the spawn and this task.

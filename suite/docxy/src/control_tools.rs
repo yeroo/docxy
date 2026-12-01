@@ -160,12 +160,21 @@ fn suite_specs() -> Vec<Spec> {
             )],
             &["kind"],
         ),
-        spec(
+        destructive(spec(
             "save",
             "Save a tab to its own file, as Save does. A tab that has never been saved, or must be saved under a new name (read-only, repaired, converted), is refused: use save-as.",
-            vec![opt_tab()],
+            vec![
+                opt_tab(),
+                (
+                    "drop_macros",
+                    prop(
+                        "boolean",
+                        "Optional (workbooks): save as a macro-free type (.xlsx, .xltx) even though it drops the workbook's macros; without it such a save is refused with what would be lost.",
+                    ),
+                ),
+            ],
             &[],
-        ),
+        )),
         destructive(spec(
             "save-as",
             "Save a tab under a new name, as Save As does; the type follows the extension. A file that exists, other than the tab's own, is refused unless replace is true.",
@@ -181,6 +190,13 @@ fn suite_specs() -> Vec<Spec> {
                 (
                     "replace",
                     prop("boolean", "Optional: replace a file that is already there."),
+                ),
+                (
+                    "drop_macros",
+                    prop(
+                        "boolean",
+                        "Optional (workbooks): save as a macro-free type (.xlsx, .xltx) even though it drops the workbook's macros; without it such a save is refused with what would be lost.",
+                    ),
                 ),
             ],
             &["path"],
@@ -628,6 +644,13 @@ fn sheet_specs() -> Vec<Spec> {
                     prop(
                         "boolean",
                         "Optional: with path, replace a file that is there.",
+                    ),
+                ),
+                (
+                    "drop_macros",
+                    prop(
+                        "boolean",
+                        "Optional (workbooks): save as a macro-free type (.xlsx, .xltx) even though it drops the workbook's macros; without it such a save is refused with what would be lost.",
                     ),
                 ),
             ],
