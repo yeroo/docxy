@@ -32,33 +32,36 @@ Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueN
 ; Each server: its own coclass, both activation paths (in-process .dll and
 ; out-of-process .exe), its ProgID back-link; Office's CLSID shadowed so
 ; `new X.Application()` reaches it too; the ProgIDs mapped to it. Setup's
-; PrepareToInstall refuses the component if another program owns a ProgID;
-; uninstall removes a ProgID or Office's CLSID only while it is still ours.
+; PrepareToInstall refuses the component if another program owns a ProgID
+; (another install of the same servers included). None of these entries is
+; removed by a flag: uninstall (setup.iss [Code]) removes each only while its
+; servers are still this installation's {app}\shims\ ones. The CLSIDs are
+; written with '{{', Inno Setup's literal brace.
 
 ; Excel
-Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_SHIM_CLSID@"; ValueType: string; ValueData: "@COM_FRIENDLY_EXCEL@ automation server"; Flags: uninsdeletekey; Components: shims
-Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_SHIM_CLSID@\LocalServer32"; ValueType: string; ValueData: """{app}\shims\@COM_EXCEL_SERVER_EXE@"" /automation"; Components: shims
-Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_SHIM_CLSID@\InprocServer32"; ValueType: string; ValueData: "{app}\shims\@COM_EXCEL_SERVER_DLL@"; Components: shims
-Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_SHIM_CLSID@\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Components: shims
-Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_SHIM_CLSID@\ProgID"; ValueType: string; ValueData: "@COM_EXCEL_PROGID@"; Components: shims
-Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_OFFICE_CLSID@\LocalServer32"; ValueType: string; ValueData: """{app}\shims\@COM_EXCEL_SERVER_EXE@"" /automation"; Components: shims
-Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_OFFICE_CLSID@\InprocServer32"; ValueType: string; ValueData: "{app}\shims\@COM_EXCEL_SERVER_DLL@"; Components: shims
-Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_OFFICE_CLSID@\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_SHIM_CLSID_INNO@"; ValueType: string; ValueData: "@COM_FRIENDLY_EXCEL@ automation server"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_SHIM_CLSID_INNO@\LocalServer32"; ValueType: string; ValueData: """{app}\shims\@COM_EXCEL_SERVER_EXE@"" /automation"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_SHIM_CLSID_INNO@\InprocServer32"; ValueType: string; ValueData: "{app}\shims\@COM_EXCEL_SERVER_DLL@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_SHIM_CLSID_INNO@\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_SHIM_CLSID_INNO@\ProgID"; ValueType: string; ValueData: "@COM_EXCEL_PROGID@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_OFFICE_CLSID_INNO@\LocalServer32"; ValueType: string; ValueData: """{app}\shims\@COM_EXCEL_SERVER_EXE@"" /automation"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_OFFICE_CLSID_INNO@\InprocServer32"; ValueType: string; ValueData: "{app}\shims\@COM_EXCEL_SERVER_DLL@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_OFFICE_CLSID_INNO@\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Components: shims
 Root: HKCU; Subkey: "Software\Classes\@COM_EXCEL_PROGID@"; ValueType: string; ValueData: "@COM_FRIENDLY_EXCEL@"; Components: shims
-Root: HKCU; Subkey: "Software\Classes\@COM_EXCEL_PROGID@\CLSID"; ValueType: string; ValueData: "@COM_EXCEL_SHIM_CLSID@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\@COM_EXCEL_PROGID@\CLSID"; ValueType: string; ValueData: "@COM_EXCEL_SHIM_CLSID_INNO@"; Components: shims
 Root: HKCU; Subkey: "Software\Classes\@COM_EXCEL_PROGID_VERSIONED@"; ValueType: string; ValueData: "@COM_FRIENDLY_EXCEL@"; Components: shims
-Root: HKCU; Subkey: "Software\Classes\@COM_EXCEL_PROGID_VERSIONED@\CLSID"; ValueType: string; ValueData: "@COM_EXCEL_SHIM_CLSID@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\@COM_EXCEL_PROGID_VERSIONED@\CLSID"; ValueType: string; ValueData: "@COM_EXCEL_SHIM_CLSID_INNO@"; Components: shims
 
 ; Word
-Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_SHIM_CLSID@"; ValueType: string; ValueData: "@COM_FRIENDLY_WORD@ automation server"; Flags: uninsdeletekey; Components: shims
-Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_SHIM_CLSID@\LocalServer32"; ValueType: string; ValueData: """{app}\shims\@COM_WORD_SERVER_EXE@"" /automation"; Components: shims
-Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_SHIM_CLSID@\InprocServer32"; ValueType: string; ValueData: "{app}\shims\@COM_WORD_SERVER_DLL@"; Components: shims
-Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_SHIM_CLSID@\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Components: shims
-Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_SHIM_CLSID@\ProgID"; ValueType: string; ValueData: "@COM_WORD_PROGID@"; Components: shims
-Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_OFFICE_CLSID@\LocalServer32"; ValueType: string; ValueData: """{app}\shims\@COM_WORD_SERVER_EXE@"" /automation"; Components: shims
-Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_OFFICE_CLSID@\InprocServer32"; ValueType: string; ValueData: "{app}\shims\@COM_WORD_SERVER_DLL@"; Components: shims
-Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_OFFICE_CLSID@\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_SHIM_CLSID_INNO@"; ValueType: string; ValueData: "@COM_FRIENDLY_WORD@ automation server"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_SHIM_CLSID_INNO@\LocalServer32"; ValueType: string; ValueData: """{app}\shims\@COM_WORD_SERVER_EXE@"" /automation"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_SHIM_CLSID_INNO@\InprocServer32"; ValueType: string; ValueData: "{app}\shims\@COM_WORD_SERVER_DLL@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_SHIM_CLSID_INNO@\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_SHIM_CLSID_INNO@\ProgID"; ValueType: string; ValueData: "@COM_WORD_PROGID@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_OFFICE_CLSID_INNO@\LocalServer32"; ValueType: string; ValueData: """{app}\shims\@COM_WORD_SERVER_EXE@"" /automation"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_OFFICE_CLSID_INNO@\InprocServer32"; ValueType: string; ValueData: "{app}\shims\@COM_WORD_SERVER_DLL@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_OFFICE_CLSID_INNO@\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Components: shims
 Root: HKCU; Subkey: "Software\Classes\@COM_WORD_PROGID@"; ValueType: string; ValueData: "@COM_FRIENDLY_WORD@"; Components: shims
-Root: HKCU; Subkey: "Software\Classes\@COM_WORD_PROGID@\CLSID"; ValueType: string; ValueData: "@COM_WORD_SHIM_CLSID@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\@COM_WORD_PROGID@\CLSID"; ValueType: string; ValueData: "@COM_WORD_SHIM_CLSID_INNO@"; Components: shims
 Root: HKCU; Subkey: "Software\Classes\@COM_WORD_PROGID_VERSIONED@"; ValueType: string; ValueData: "@COM_FRIENDLY_WORD@"; Components: shims
-Root: HKCU; Subkey: "Software\Classes\@COM_WORD_PROGID_VERSIONED@\CLSID"; ValueType: string; ValueData: "@COM_WORD_SHIM_CLSID@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\@COM_WORD_PROGID_VERSIONED@\CLSID"; ValueType: string; ValueData: "@COM_WORD_SHIM_CLSID_INNO@"; Components: shims

@@ -1,12 +1,13 @@
 #!/bin/sh
 # Remove @PRODUCT@ (@VENDOR@) as install.sh put it in place: the command
-# links, the launcher and its icons, then this folder. Your documents and
-# settings are left alone.
+# links, the launcher and its icons, then the package's own files in this
+# folder (as install.sh listed them) and the folders that leaves empty.
+# Anything else in this folder, and your documents and settings, stay.
 set -eu
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-if [ ! -f "$here/.installed" ] || [ "$here" = "/" ] || [ "$here" = "$HOME" ]; then
-    echo "uninstall.sh: $here was not installed by install.sh; nothing removed" >&2
+if ! grep -qx "app=@APP_ID@" "$here/.installed" 2>/dev/null || [ ! -f "$here/.installed-files" ]; then
+    echo "uninstall.sh: $here holds no install of @PRODUCT@ made by install.sh; nothing removed" >&2
     exit 1
 fi
 bindir=$(sed -n 's/^bindir=//p' "$here/.installed")
@@ -28,5 +29,29 @@ if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$data/applications" >/dev/null 2>&1 || true
 fi
 
-rm -rf "$here"
-echo "Removed @PRODUCT@ from $here"
+# The listed files only: relative paths inside this folder, nothing that
+# climbs out of it. Then their folders, deepest first, when empty.
+while IFS= read -r rel; do
+    case "$rel" in
+        ''|/*|..|../*|*/../*|*/..) continue ;;
+    esac
+    rm -f "$here/$rel"
+done < "$here/.installed-files"
+while IFS= read -r rel; do
+    dir=$(dirname "$rel")
+    while [ "$dir" != "." ] && [ "$dir" != "/" ]; do
+        echo "$dir"
+        dir=$(dirname "$dir")
+    done
+done < "$here/.installed-files" | sort -ru | while IFS= read -r dir; do
+    case "$dir" in
+        /*|..|../*|*/../*|*/..) continue ;;
+    esac
+    rmdir "$here/$dir" 2>/dev/null || true
+done
+rm -f "$here/.installed" "$here/.installed-files"
+if rmdir "$here" 2>/dev/null; then
+    echo "Removed @PRODUCT@ from $here"
+else
+    echo "Removed @PRODUCT@ from $here; the folder keeps files that were not the package's"
+fi

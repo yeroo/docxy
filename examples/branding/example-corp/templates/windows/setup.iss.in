@@ -55,7 +55,7 @@ Name: "shims"; Description: "Office automation: apps that drive Word or Excel th
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Components: suite; Flags: unchecked
 Name: "assocdocx"; Description: "Open .docx files with @PRODUCT@"; Components: suite
 Name: "assocxlsx"; Description: "Open .xlsx files with @PRODUCT@"; Components: suite
-Name: "addtopath"; Description: "Add @DOCS_EXE@ and @SHEETS_EXE@ to PATH"; Components: terminal; Flags: unchecked
+Name: "addtopath"; Description: "Add @DOCS_EXE@ and @SHEETS_EXE@ to my PATH"; Components: terminal; Flags: unchecked
 Name: "shimsreplace"; Description: "Replace another program's Word.Application / Excel.Application registration for this user"; Components: shims; Flags: unchecked
 
 [Files]
@@ -97,6 +97,29 @@ Filename: "{app}\shims\@COM_WORD_TYPELIB_TOOL@"; Parameters: "unregister ""{app}
 [Code]
 const
   ClassesKey = 'Software\Classes\';
+  EnvironmentKey = 'Environment';
+
+{ ---- Office automation (COM) -------------------------------------------- }
+
+{ This installation's servers folder, lower case, ending in a backslash. }
+function ShimsDir(): String;
+begin
+  Result := Lowercase(AddBackslash(ExpandConstant('{app}')) + 'shims\');
+end;
+
+{ Whether a CLSID's registered servers are this installation's: its
+  in-process or out-of-process server lies in ShimsDir. Another install of
+  the same servers (the same CLSID elsewhere) is not ours. }
+function ServersAreOurs(Clsid: String): Boolean;
+var
+  Server: String;
+begin
+  Result := False;
+  if RegQueryStringValue(HKCU, ClassesKey + 'CLSID\' + Clsid + '\InprocServer32', '', Server) then
+    Result := Pos(ShimsDir(), Lowercase(Server)) > 0;
+  if (not Result) and RegQueryStringValue(HKCU, ClassesKey + 'CLSID\' + Clsid + '\LocalServer32', '', Server) then
+    Result := Pos(ShimsDir(), Lowercase(Server)) > 0;
+end;
 
 { The CLSID a ProgID maps to for this user, or '' when it maps to none. }
 function MappedClsid(ProgId: String): String;
@@ -109,19 +132,22 @@ begin
     Result := '';
 end;
 
-{ Whether ProgId is free for the shim: unmapped, or mapped to the shim already. }
+{ Whether ProgId is free for this installation's server: unmapped, or mapped
+  to the shim's CLSID with this installation's servers behind it (a repair or
+  an upgrade in place). }
 function ShimMayTake(ProgId, ShimClsid: String): Boolean;
 var
   Existing: String;
 begin
   Existing := MappedClsid(ProgId);
-  Result := (Existing = '') or (CompareText(Existing, ShimClsid) = 0);
+  Result := (Existing = '') or
+    ((CompareText(Existing, ShimClsid) = 0) and ServersAreOurs(ShimClsid));
 end;
 
 { The whole Office automation component is refused, never half registered,
-  when another program owns Word.Application or Excel.Application for this
-  user, unless the "replace" task was chosen. PrepareToInstall runs in silent
-  installs too. }
+  when another program (or another install of these servers) owns
+  Word.Application or Excel.Application for this user, unless the "replace"
+  task was chosen. PrepareToInstall runs in silent installs too. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
@@ -136,34 +162,97 @@ begin
   end;
 end;
 
-{ At uninstall, remove a ProgID or Office's CLSID only while it still points at
-  this installation's servers: another program may have taken it over since. }
-procedure RemoveIfOurs(ProgId, ShimClsid: String);
+{ At uninstall, one server's registrations are removed only while they are
+  still this installation's: another program, or another install of the
+  same servers, may have taken them over since. The ProgIDs go first, while
+  the shim's CLSID still shows whose they are. }
+procedure RemoveServerIfOurs(ProgId, VersionedProgId, ShimClsid, OfficeClsid: String);
+var
+  Ours: Boolean;
 begin
-  if CompareText(MappedClsid(ProgId), ShimClsid) = 0 then
+  Ours := ServersAreOurs(ShimClsid);
+  if Ours and (CompareText(MappedClsid(ProgId), ShimClsid) = 0) then
     RegDeleteKeyIncludingSubkeys(HKCU, ClassesKey + ProgId);
+  if Ours and (CompareText(MappedClsid(VersionedProgId), ShimClsid) = 0) then
+    RegDeleteKeyIncludingSubkeys(HKCU, ClassesKey + VersionedProgId);
+  if Ours then
+    RegDeleteKeyIncludingSubkeys(HKCU, ClassesKey + 'CLSID\' + ShimClsid);
+  if ServersAreOurs(OfficeClsid) then
+    RegDeleteKeyIncludingSubkeys(HKCU, ClassesKey + 'CLSID\' + OfficeClsid);
 end;
 
-procedure RemoveOfficeClsidIfOurs(OfficeClsid: String);
+{ ---- PATH (the "addtopath" task) ----------------------------------------- }
+
+{ Whether the user's PATH holds Dir as one of its entries, in any case. }
+function PathHolds(Dir: String): Boolean;
 var
-  Server: String;
-  Shims: String;
+  Value: String;
 begin
-  Shims := Lowercase(ExpandConstant('{app}\shims\'));
-  if RegQueryStringValue(HKCU, ClassesKey + 'CLSID\' + OfficeClsid + '\InprocServer32', '', Server) and
-     (Pos(Shims, Lowercase(Server)) > 0) then
-    RegDeleteKeyIncludingSubkeys(HKCU, ClassesKey + 'CLSID\' + OfficeClsid);
+  Result := RegQueryStringValue(HKCU, EnvironmentKey, 'Path', Value) and
+    (Pos(';' + Lowercase(RemoveBackslashUnlessRoot(Dir)) + ';', ';' + Lowercase(Value) + ';') > 0);
+end;
+
+{ Append Dir to the user's PATH once. }
+procedure AddToPath(Dir: String);
+var
+  Value: String;
+begin
+  if PathHolds(Dir) then
+    exit;
+  if not RegQueryStringValue(HKCU, EnvironmentKey, 'Path', Value) then
+    Value := '';
+  if (Value <> '') and (Value[Length(Value)] <> ';') then
+    Value := Value + ';';
+  RegWriteExpandStringValue(HKCU, EnvironmentKey, 'Path', Value + RemoveBackslashUnlessRoot(Dir));
+end;
+
+{ Take every entry that is Dir (in any case) out of the user's PATH, keeping
+  the others in their order. }
+procedure RemoveFromPath(Dir: String);
+var
+  Value, Rest, Entry, Kept: String;
+  Cut: Integer;
+begin
+  if not RegQueryStringValue(HKCU, EnvironmentKey, 'Path', Value) then
+    exit;
+  Dir := Lowercase(RemoveBackslashUnlessRoot(Dir));
+  Rest := Value;
+  Kept := '';
+  while Rest <> '' do
+  begin
+    Cut := Pos(';', Rest);
+    if Cut = 0 then
+    begin
+      Entry := Rest;
+      Rest := '';
+    end else
+    begin
+      Entry := Copy(Rest, 1, Cut - 1);
+      Rest := Copy(Rest, Cut + 1, Length(Rest));
+    end;
+    if (Entry <> '') and (Lowercase(RemoveBackslashUnlessRoot(Entry)) <> Dir) then
+    begin
+      if Kept <> '' then
+        Kept := Kept + ';';
+      Kept := Kept + Entry;
+    end;
+  end;
+  if Kept <> Value then
+    RegWriteExpandStringValue(HKCU, EnvironmentKey, 'Path', Kept);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and WizardIsTaskSelected('addtopath') then
+    AddToPath(ExpandConstant('{app}'));
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
   begin
-    RemoveIfOurs('@COM_EXCEL_PROGID@', '@COM_EXCEL_SHIM_CLSID@');
-    RemoveIfOurs('@COM_EXCEL_PROGID_VERSIONED@', '@COM_EXCEL_SHIM_CLSID@');
-    RemoveIfOurs('@COM_WORD_PROGID@', '@COM_WORD_SHIM_CLSID@');
-    RemoveIfOurs('@COM_WORD_PROGID_VERSIONED@', '@COM_WORD_SHIM_CLSID@');
-    RemoveOfficeClsidIfOurs('@COM_EXCEL_OFFICE_CLSID@');
-    RemoveOfficeClsidIfOurs('@COM_WORD_OFFICE_CLSID@');
+    RemoveServerIfOurs('@COM_EXCEL_PROGID@', '@COM_EXCEL_PROGID_VERSIONED@', '@COM_EXCEL_SHIM_CLSID@', '@COM_EXCEL_OFFICE_CLSID@');
+    RemoveServerIfOurs('@COM_WORD_PROGID@', '@COM_WORD_PROGID_VERSIONED@', '@COM_WORD_SHIM_CLSID@', '@COM_WORD_OFFICE_CLSID@');
+    RemoveFromPath(ExpandConstant('{app}'));
   end;
 end;

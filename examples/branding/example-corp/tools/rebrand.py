@@ -101,6 +101,8 @@ UPSTREAM_APPIDS = (
 TOOL_KEYS = frozenset(
     {"APP_ID", "DESKTOP_ID", "SUITE_EXE", "DOCS_EXE", "SHEETS_EXE", "TLB_EXCEL", "TLB_WORD"}
 )
+# names.json keys whose value is Inno Setup text that may hold its constants.
+INNO_CONSTANT_KEYS = frozenset({"WIN_INSTALL_DIR"})
 FILE_NAME_KEYS = ("APP_ID", "DESKTOP_ID", "SUITE_EXE", "DOCS_EXE", "SHEETS_EXE")
 PLACEHOLDER = re.compile(rb"@([A-Z][A-Z0-9_]*)@")
 KEY = re.compile(r"^[A-Z][A-Z0-9_]*$")
@@ -109,6 +111,7 @@ GUID = re.compile(r"^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}
 BINARY_MAGIC = (b"\x7fELF", b"MZ", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
 
 BUILD_RECORD = "build.json"
+BUILD_TOOL = "examples/branding rebrand.py, build record 1"
 ICONS = {
     "png": (16, 32, 48, 64, 128, 256),
     "ico": "icon.ico",
@@ -185,6 +188,10 @@ def load_names(path):
         value = entry["value"]
         if not value or any(ord(c) < 32 for c in value) or '"' in value:
             raise RebrandError(f"{path}: {key}'s value must be non-empty, one line, without '\"'")
+        # Inno Setup reads '{' as the start of a constant in most of setup.iss
+        # and registry.iss; only the install folder is meant to hold one.
+        if key not in INNO_CONSTANT_KEYS and ("{" in value or "}" in value):
+            raise RebrandError(f"{path}: {key}'s value must not contain '{{' or '}}'")
         names[key] = value
     for key in FILE_NAME_KEYS:
         if key not in names:
@@ -250,10 +257,20 @@ def com_keys(com):
         keys[p + "PROGID_VERSIONED"] = c["progids"][1]
         keys[p + "SHIM_CLSID"] = c["shim_clsid"]
         keys[p + "OFFICE_CLSID"] = c["office_clsid"]
+        # The same, escaped for Inno Setup's [Registry] and [Setup] text,
+        # where '{' starts a constant: '{{' is a literal brace. [Code] string
+        # literals take the plain ones.
+        keys[p + "SHIM_CLSID_INNO"] = inno_escape(c["shim_clsid"])
+        keys[p + "OFFICE_CLSID_INNO"] = inno_escape(c["office_clsid"])
         keys[p + "SERVER_EXE"] = c["server_exe"]
         keys[p + "SERVER_DLL"] = c["server_dll"]
         keys[p + "TYPELIB_TOOL"] = c["typelib_tool"]
     return keys
+
+
+def inno_escape(text):
+    """`text` as a literal in Inno Setup text that expands {constants}."""
+    return text.replace("{", "{{")
 
 
 def check_com_against(com, text):
@@ -278,12 +295,23 @@ def check_com_against(com, text):
 # ---- release files --------------------------------------------------------------
 
 
-def download(tag, names, cache):
-    """Fetch the release files into `cache` (kept between runs)."""
+def default_cache(tag):
+    """Where --download keeps release files: the user's own cache folder."""
+    base = os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")
+    return Path(base) / "rebrand" / tag
+
+
+def download(tag, names, cache, pinned=None):
+    """Fetch the release files into `cache` (kept between runs).
+
+    A cached file is used again only when `pinned` ({name: sha256}) says it
+    is the right one; otherwise, or with no pin to compare (making a pin),
+    it is fetched again.
+    """
     cache.mkdir(parents=True, exist_ok=True)
     for name in names:
         dest = cache / name
-        if dest.exists():
+        if dest.exists() and pinned and sha256_file(dest) == pinned.get(name):
             continue
         url = DOWNLOAD_URL.format(repo=UPSTREAM_REPO, tag=tag, name=name)
         print(f"downloading {url}")
@@ -298,10 +326,9 @@ def download(tag, names, cache):
     return cache
 
 
-def release_dir(args, tag, names):
+def release_dir(args, tag, names, pinned=None):
     if args.download:
-        cache = args.cache or (Path(tempfile.gettempdir()) / "rebrand-cache" / tag)
-        return download(tag, names, cache)
+        return download(tag, names, args.cache or default_cache(tag), pinned)
     if not args.release_dir:
         raise RebrandError("give --release-dir DIR or --download")
     return args.release_dir
@@ -337,11 +364,17 @@ def load_pin(path):
             raise RebrandError(f"pin {path} has no {field!r}")
     if pin["format"] != PIN_FORMAT:
         raise RebrandError(f"pin {path} is format {pin['format']}; this tool reads {PIN_FORMAT}")
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$", str(pin["tag"])):
+        raise RebrandError(f"pin {path}: tag {pin['tag']!r} is not a plain release tag")
     return pin
 
 
-def verify_assets(pin, folder, target):
-    """Refuse any required release file that is missing or not the pinned one."""
+def verify_assets(pin, folder, target, private):
+    """Copy each required release file into `private`, hashing it on the way,
+    and refuse any that is missing or not the pinned one. Everything after
+    reads the private copies only, so a file changed after this check is
+    never used."""
+    private.mkdir(parents=True, exist_ok=True)
     for name, needed_by in sorted(ASSETS.items()):
         if needed_by not in targets_of(target):
             continue
@@ -351,16 +384,24 @@ def verify_assets(pin, folder, target):
         path = folder / name
         if not path.is_file():
             raise RebrandError(f"{name} is missing from {folder}")
-        size = path.stat().st_size
+        digest = hashlib.sha256()
+        size = 0
+        with open(path, "rb") as src, open(private / name, "wb") as dest:
+            for block in iter(lambda: src.read(1 << 20), b""):
+                digest.update(block)
+                size += len(block)
+                dest.write(block)
         if size != entry["size"]:
             raise RebrandError(f"{name}: {size} bytes, the pin says {entry['size']}; refused")
-        digest = sha256_file(path)
-        if digest != entry["sha256"]:
-            raise RebrandError(f"{name}: SHA-256 {digest} is not the pinned {entry['sha256']}; refused")
+        if digest.hexdigest() != entry["sha256"]:
+            raise RebrandError(
+                f"{name}: SHA-256 {digest.hexdigest()} is not the pinned {entry['sha256']}; refused"
+            )
     if "windows" in targets_of(target):
         if "com" not in pin:
             raise RebrandError("the pin has no 'com' section, which the Windows package needs")
-        check_com_against(pin["com"], read_install_ps1(folder / SHIMS_ZIP))
+        check_com_against(pin["com"], read_install_ps1(private / SHIMS_ZIP))
+    return private
 
 
 # ---- archives -------------------------------------------------------------------
@@ -645,6 +686,25 @@ def find_iscc(explicit):
     return None
 
 
+def is_build(folder):
+    """Whether `folder` is a package this tool built (its record says so)."""
+    try:
+        record = json.loads((folder / BUILD_RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return (
+        isinstance(record, dict)
+        and record.get("tool") == BUILD_TOOL
+        and isinstance(record.get("files"), dict)
+    )
+
+
+def check_out_folder(out):
+    """Refuse an --out that holds anything but an earlier build of this tool."""
+    if out.exists() and (not out.is_dir() or (any(out.iterdir()) and not is_build(out))):
+        raise RebrandError(f"{out} is not empty and not an earlier build of this tool; refused")
+
+
 def build(args):
     example = args.example
     names_path = example / "names.json"
@@ -654,54 +714,68 @@ def build(args):
     check_orphans(names, templates, names_path)
     pin = load_pin(args.pin)
     targets = targets_of(args.target)
-    needed = [n for n, t in ASSETS.items() if t in targets]
-    folder = release_dir(args, pin["tag"], needed)
-    verify_assets(pin, folder, args.target)
+    out = args.out.resolve()
+    check_out_folder(out)
 
-    out = args.out
-    if out.exists() and any(out.iterdir()):
-        if not (out / BUILD_RECORD).is_file():
-            raise RebrandError(f"{out} is not empty and not an earlier build; refused")
-        shutil.rmtree(out)
-    out.mkdir(parents=True, exist_ok=True)
+    needed = [n for n, t in ASSETS.items() if t in targets]
+    pinned = {n: e.get("sha256") for n, e in pin["assets"].items()}
+    folder = release_dir(args, pin["tag"], needed, pinned)
 
     version = version_of(pin["tag"])
     values = dict(names)
     values["VERSION"] = version
     values["VERSION_NUMERIC"] = numeric_version(version)
     if "windows" in targets:
+        if "com" not in pin:
+            raise RebrandError("the pin has no 'com' section, which the Windows package needs")
         values.update(com_keys(pin["com"]))
 
-    record = Record()
-    with tempfile.TemporaryDirectory(prefix="rebrand-") as tmp:
-        work = Path(tmp)
+    # Everything is built in a folder beside --out and moved there only when
+    # it passed its check, so a failed build leaves --out as it was.
+    out.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=f".{out.name}.building-", dir=out.parent))
+    try:
+        work = staging / "work"
+        package = staging / "package"
+        package.mkdir()
+        private = verify_assets(pin, folder, args.target, work / "release")
+        record = Record()
         if "linux" in targets:
-            tarball = build_linux(folder, work, out, names, values, templates, icons, record)
-            print(f"built {tarball}")
+            tarball = build_linux(private, work, package, names, values, templates, icons, record)
+            print(f"built {out / tarball.relative_to(package)}")
         if "windows" in targets:
-            win = build_windows(folder, work, out, names, values, templates, icons, record)
-            print(f"built {win} (Inno Setup folder)")
+            win = build_windows(private, work, package, names, values, templates, icons, record)
+            print(f"built {out / win.relative_to(package)} (Inno Setup folder)")
+        write_json(
+            package / BUILD_RECORD,
+            {
+                "tool": BUILD_TOOL,
+                "pin": {"tag": pin["tag"], "commit": pin["commit"], "repo": pin.get("repo", UPSTREAM_REPO)},
+                "targets": list(targets),
+                "files": record.files,
+            },
+        )
+        problems = check_output(package, example)
+        if problems:
+            raise RebrandError("the package failed its check:\n  " + "\n  ".join(problems))
+        print("check: no upstream name outside the allow-list; every release file unchanged")
 
-    write_json(
-        out / BUILD_RECORD,
-        {
-            "pin": {"tag": pin["tag"], "commit": pin["commit"], "repo": pin.get("repo", UPSTREAM_REPO)},
-            "targets": list(targets),
-            "files": record.files,
-        },
-    )
-    problems = check_output(out, example)
-    if problems:
-        raise RebrandError("the package failed its check:\n  " + "\n  ".join(problems))
-    print("check: no upstream name outside the allow-list; every release file unchanged")
+        if "windows" in targets:
+            iscc = find_iscc(args.iscc)
+            if iscc:
+                subprocess.run([str(iscc), "setup.iss"], cwd=package / "windows", check=True)
+                print(f"compiled windows/Output/{names['APP_ID']}-setup.exe")
+            else:
+                print("Inno Setup not found: compile windows/setup.iss on Windows with ISCC.exe")
 
-    if "windows" in targets:
-        iscc = find_iscc(args.iscc)
-        if iscc:
-            subprocess.run([str(iscc), "setup.iss"], cwd=out / "windows", check=True)
-            print(f"compiled {out / 'windows' / 'Output' / (names['APP_ID'] + '-setup.exe')}")
-        else:
-            print("Inno Setup not found: compile windows/setup.iss on Windows with ISCC.exe")
+        check_out_folder(out)
+        old = staging / "old"
+        if out.exists():
+            out.rename(old)
+        package.rename(out)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    print(f"wrote {out}")
     return 0
 
 

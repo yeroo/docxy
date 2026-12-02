@@ -102,7 +102,8 @@ on Windows.
 3. **Replace the icons.** Keep the file names and sizes in `icons/`
    (`icon-<size>.png`, `icon.ico`, `wizard-image.bmp` 164 × 314,
    `wizard-small.bmp` 55 × 55, 24-bit). `icons/make-icons.py` drew Example
-   Corp's; delete it and its test if you draw your own.
+   Corp's; delete it if you draw your own (the test that compares the icons
+   with it is then skipped).
 4. **Pin a docxy release.** Download its files, or let the tool do it:
 
    ```sh
@@ -122,7 +123,12 @@ on Windows.
    ```
 
    `--target linux|windows|all` picks the packages; only that target's release
-   files are needed. On Windows, the build compiles the installer when it
+   files are needed. `--download` keeps the files in
+   `${XDG_CACHE_HOME:-~/.cache}/rebrand/<tag>` and fetches again any whose hash
+   is not the pinned one. The build copies each release file once, checking
+   its hash, and works from those copies only. It builds in a folder beside
+   `--out` and replaces `--out` only when everything passed. It never replaces
+   a folder that is not an earlier build of this tool. On Windows, the build compiles the installer when it
    finds Inno Setup at its usual place or is given `--iscc PATH\ISCC.exe`.
    Elsewhere, copy `out/windows/` to Windows and run `ISCC.exe setup.iss`
    there.
@@ -137,11 +143,17 @@ on Windows.
 7. **Try it.**
    - Linux: unpack the tarball, run `./install.sh` (or
      `./install.sh --prefix DIR`), and start Example Office from the app list.
-     `uninstall.sh` in the install folder removes it.
+     `install.sh` refuses a folder that already holds other files, unless it
+     is an earlier install of the same package. `uninstall.sh` in the install
+     folder removes the package's own files (as `install.sh` listed them), its
+     links and launcher, and nothing else.
    - Windows: run the setup. The Office automation component is off by
      default. Setup refuses it when another program already owns
      `Word.Application` or `Excel.Application` for the user, unless you choose
-     to replace that registration.
+     to replace that registration. Another install of the same servers (docxy's
+     own, say) counts as another program. Uninstall removes the automation
+     entries only while they still point into this installation's
+     `shims` folder.
 
 ### A new docxy release
 

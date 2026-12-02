@@ -14,6 +14,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -37,7 +38,7 @@ def load(name, path):
 
 
 rebrand = load("rebrand", EXAMPLE / "tools" / "rebrand.py")
-make_icons = load("make_icons", EXAMPLE / "icons" / "make-icons.py")
+MAKE_ICONS = EXAMPLE / "icons" / "make-icons.py"
 
 # An install.ps1 shaped like the release's (the real one is used when the
 # example is in the repository).
@@ -208,6 +209,28 @@ class LinuxBuildTest(Case):
         code, err = self.build()
         self.assertEqual(code, 0, err)
 
+    def unpack(self):
+        unpacked = self.tmp / "unpacked"
+        tarball = next((self.out / "linux").glob("*.tar.gz"))
+        with tarfile.open(tarball) as tar:
+            if hasattr(tarfile, "data_filter"):
+                tar.extractall(unpacked, filter="data")
+            else:
+                tar.extractall(unpacked)
+        return unpacked / "example-office"
+
+    def home(self):
+        home = self.tmp / "home"
+        home.mkdir(exist_ok=True)
+        env = dict(os.environ, HOME=str(home), XDG_DATA_HOME=str(home / "data"), PATH="/usr/bin:/bin")
+        return home, env
+
+    def sh(self, *argv, env, check=True):
+        done = subprocess.run(["sh", *map(str, argv)], env=env, capture_output=True, text=True)
+        if check:
+            self.assertEqual(done.returncode, 0, done.stderr)
+        return done
+
     def test_tarball_layout_names_and_modes(self):
         tarball, members, _ = self.tar_members()
         self.assertEqual(tarball.name, "example-office-9.8.7-linux-x86_64.tar.gz")
@@ -250,18 +273,10 @@ class LinuxBuildTest(Case):
 
     @unittest.skipUnless(shutil.which("sh"), "needs a POSIX sh")
     def test_install_and_uninstall(self):
-        unpacked = self.tmp / "unpacked"
-        tarball = next((self.out / "linux").glob("*.tar.gz"))
-        with tarfile.open(tarball) as tar:
-            tar.extractall(unpacked, filter="data") if hasattr(tarfile, "data_filter") else tar.extractall(unpacked)
-        home = self.tmp / "home"
-        home.mkdir()
-        env = dict(os.environ, HOME=str(home), XDG_DATA_HOME=str(home / "data"), PATH="/usr/bin:/bin")
+        package = self.unpack()
+        home, env = self.home()
         prefix = home / "opt" / "eo"
-        subprocess.run(
-            ["sh", str(unpacked / "example-office" / "install.sh"), "--prefix", str(prefix)],
-            env=env, check=True, capture_output=True,
-        )
+        self.sh(package / "install.sh", "--prefix", prefix, env=env)
         for exe in ("example-office", "example-docs", "example-sheets"):
             link = home / ".local" / "bin" / exe
             self.assertTrue(link.is_symlink(), exe)
@@ -279,11 +294,60 @@ class LinuxBuildTest(Case):
         icon = home / "data" / "icons" / "hicolor" / "48x48" / "apps" / "com.example.office.png"
         self.assertEqual(icon.read_bytes(), (EXAMPLE / "icons" / "icon-48.png").read_bytes())
 
-        subprocess.run(["sh", str(prefix / "uninstall.sh")], env=env, check=True, capture_output=True)
+        self.sh(prefix / "uninstall.sh", env=env)
         self.assertFalse(prefix.exists())
         self.assertFalse((home / ".local" / "bin" / "example-office").exists())
         self.assertFalse((home / "data" / "applications" / "com.example.office.desktop").exists())
         self.assertFalse(icon.exists())
+
+    @unittest.skipUnless(shutil.which("sh"), "needs a POSIX sh")
+    def test_install_refuses_a_folder_that_holds_other_files(self):
+        package = self.unpack()
+        home, env = self.home()
+        # As `--prefix ~/.local`: a folder with the user's own files.
+        prefix = home / ".local"
+        (prefix / "share").mkdir(parents=True)
+        (prefix / "share" / "mine.txt").write_text("mine")
+        done = self.sh(package / "install.sh", "--prefix", prefix, env=env, check=False)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("is not empty and holds no earlier install", done.stderr)
+        self.assertEqual(sorted(p.name for p in prefix.rglob("*")), ["mine.txt", "share"])
+
+    @unittest.skipUnless(shutil.which("sh"), "needs a POSIX sh")
+    def test_uninstall_removes_only_the_packages_files(self):
+        package = self.unpack()
+        home, env = self.home()
+        prefix = home / "opt" / "eo"
+        self.sh(package / "install.sh", "--prefix", prefix, env=env)
+        # Files the user put there later, beside and inside the package's folders.
+        (prefix / "notes.txt").write_text("mine")
+        (prefix / "share" / "applications" / "extra.desktop").write_text("mine")
+        # Installing again over the same folder is allowed and keeps them.
+        self.sh(package / "install.sh", "--prefix", prefix, env=env)
+        self.sh(prefix / "uninstall.sh", env=env)
+        left = sorted(p.relative_to(prefix).as_posix() for p in prefix.rglob("*"))
+        self.assertEqual(left, ["notes.txt", "share", "share/applications", "share/applications/extra.desktop"])
+
+    @unittest.skipUnless(shutil.which("sh"), "needs a POSIX sh")
+    def test_the_launcher_carries_a_folder_name_with_ampersand_and_percent(self):
+        package = self.unpack()
+        home, env = self.home()
+        prefix = home / "opt" / "a&b %c|d"
+        self.sh(package / "install.sh", "--prefix", prefix, env=env)
+        desktop = (home / "data" / "applications" / "com.example.office.desktop").read_text()
+        self.assertIn(f'Exec="{home}/opt/a&b %%c|d/example-office" %F\n', desktop)
+        self.assertIn(f"TryExec={home}/opt/a&b %c|d/example-office\n", desktop)
+        self.sh(prefix / "uninstall.sh", env=env)
+        self.assertFalse(prefix.exists())
+
+    @unittest.skipUnless(shutil.which("sh"), "needs a POSIX sh")
+    def test_install_refuses_quotes_and_dollars_in_the_folder_name(self):
+        package = self.unpack()
+        home, env = self.home()
+        for name in ('a"b', "a$b", "a`b", "a\\b"):
+            done = self.sh(package / "install.sh", "--prefix", home / name, env=env, check=False)
+            self.assertEqual(done.returncode, 2, name)
+            self.assertFalse((home / name).exists(), name)
 
     @unittest.skipUnless(shutil.which("sh"), "needs a POSIX sh")
     def test_uninstall_refuses_a_folder_install_did_not_make(self):
@@ -356,9 +420,12 @@ class WindowsBuildTest(Case):
         com = json.loads(self.pin.read_text())["com"]
         for app in ("excel", "word"):
             c = com[app]
+            # In [Registry], '{' starts an Inno constant: a CLSID's brace is '{{'.
+            shim, office = "{" + c["shim_clsid"], "{" + c["office_clsid"]
             for progid in c["progids"]:
-                self.assertIn(f'Subkey: "Software\\Classes\\{progid}\\CLSID"; ValueType: string; ValueData: "{c["shim_clsid"]}"', registry)
-            self.assertIn(f'Software\\Classes\\CLSID\\{c["office_clsid"]}\\LocalServer32', registry)
+                self.assertIn(f'Subkey: "Software\\Classes\\{progid}\\CLSID"; ValueType: string; ValueData: "{shim}"', registry)
+            self.assertIn(f'Subkey: "Software\\Classes\\CLSID\\{shim}"; ValueType: string;', registry)
+            self.assertIn(f'Software\\Classes\\CLSID\\{office}\\LocalServer32', registry)
             self.assertIn(f'{{app}}\\shims\\{c["server_exe"]}"" /automation', registry)
             self.assertIn(f'{{app}}\\shims\\{c["server_dll"]}', registry)
         self.assertIn('ValueData: "Example Office Excel automation server"', registry)
@@ -371,10 +438,47 @@ class WindowsBuildTest(Case):
         for line in registry.splitlines():
             if "Components: shims" in line:
                 self.assertNotIn("Check:", line)
+                # Uninstall removes them in [Code], only while they are this install's.
+                self.assertNotIn("uninsdelete", line)
         self.assertIn("function PrepareToInstall(var NeedsRestart: Boolean): String;", setup)
         self.assertIn("ShimMayTake('Excel.Application', '{7B3F9E20-4C1A-4E8B-A2D6-9F5C1E0B7A31}')", setup)
         self.assertIn("ShimMayTake('Word.Application', '{9C2F4A10-7D33-4B6E-B1A4-2E7C8D5F0A92}')", setup)
         self.assertIn("WizardIsTaskSelected('shimsreplace')", setup)
+        # A mapping is this install's only when its servers are under {app}\shims\.
+        self.assertIn("((CompareText(Existing, ShimClsid) = 0) and ServersAreOurs(ShimClsid))", setup)
+        self.assertIn(
+            "RemoveServerIfOurs('Excel.Application', 'Excel.Application.16', "
+            "'{7B3F9E20-4C1A-4E8B-A2D6-9F5C1E0B7A31}', '{00024500-0000-0000-C000-000000000046}');",
+            setup,
+        )
+        self.assertIn("Ours := ServersAreOurs(ShimClsid);", setup)
+
+    def test_no_unescaped_brace_reaches_an_inno_constant(self):
+        # Outside [Code] and comments, every '{' is a known constant or '{{'.
+        constants = {"app", "autopf", "group", "userdesktop", "uninstallexe"}
+        for name in ("setup.iss", "registry.iss"):
+            text = (self.win / name).read_text()
+            text = text.split("\n[Code]\n")[0]
+            for number, line in enumerate(text.splitlines(), 1):
+                if line.startswith(";"):
+                    continue
+                for m in re.finditer(r"\{(\{?)([^{}]*)\}?", line):
+                    if m.group(1):
+                        continue
+                    self.assertIn(m.group(2), constants, f"{name}:{number}: {line}")
+
+    def test_the_path_task_adds_the_folder_and_uninstall_removes_it(self):
+        setup = (self.win / "setup.iss").read_text()
+        self.assertIn('Name: "addtopath"; Description: "Add example-docs and example-sheets to my PATH"; Components: terminal', setup)
+        self.assertIn(
+            "if (CurStep = ssPostInstall) and WizardIsTaskSelected('addtopath') then\n"
+            "    AddToPath(ExpandConstant('{app}'));",
+            setup,
+        )
+        self.assertIn("RegWriteExpandStringValue(HKCU, EnvironmentKey, 'Path', Value + RemoveBackslashUnlessRoot(Dir));", setup)
+        uninstall = setup[setup.index("procedure CurUninstallStepChanged"):]
+        self.assertIn("RemoveFromPath(ExpandConstant('{app}'));", uninstall)
+        self.assertIn("ChangesEnvironment=yes\n", setup)
 
     def test_the_installer_identity_is_the_brands(self):
         setup = (self.win / "setup.iss").read_text()
@@ -414,11 +518,33 @@ class TemplateTest(Case):
         self.assertEqual(code, 1)
         self.assertIn("UNUSED_THING used by no template", err)
 
+    def strip_from_templates(self, example, key):
+        for path in (example / "templates").rglob("*"):
+            if path.is_file():
+                path.write_text(path.read_text().replace(f"@{key}@", "x"))
+        self.assertNotIn(key, rebrand.used_keys(example / "templates"))
+
     def test_a_key_only_the_tool_reads_is_not_an_orphan(self):
-        self.assertIn("TLB_EXCEL", rebrand.TOOL_KEYS)
-        self.assertNotIn("TLB_EXCEL", rebrand.used_keys(EXAMPLE / "templates") - {"TLB_EXCEL"})
-        names = rebrand.load_names(EXAMPLE / "names.json")
-        rebrand.check_orphans(names, EXAMPLE / "templates", "names.json")
+        example = self.copy_example()
+        self.strip_from_templates(example, "TLB_EXCEL")
+        names = rebrand.load_names(example / "names.json")
+        rebrand.check_orphans(names, example / "templates", "names.json")
+
+    def test_any_other_key_no_template_uses_is_an_orphan(self):
+        example = self.copy_example()
+        self.strip_from_templates(example, "URL")
+        names = rebrand.load_names(example / "names.json")
+        with self.assertRaisesRegex(rebrand.RebrandError, "URL used by no template"):
+            rebrand.check_orphans(names, example / "templates", "names.json")
+
+    def test_a_brace_in_a_name_is_refused(self):
+        example = self.copy_example()
+        names = json.loads((example / "names.json").read_text())
+        names["PRODUCT"]["value"] = "Example {app} Office"
+        (example / "names.json").write_text(json.dumps(names))
+        code, err = self.build(example=example)
+        self.assertEqual(code, 1)
+        self.assertIn("PRODUCT's value must not contain '{' or '}'", err)
 
 
 class LeakCheckTest(Case):
@@ -506,8 +632,75 @@ class LeakCheckTest(Case):
         self.assertIn("!example-office/example-docs: changed since it was taken from docxy-linux-x86_64", problems[0])
 
 
+@unittest.skipUnless(MAKE_ICONS.is_file(), "the icons were not drawn by icons/make-icons.py")
+class OutFolderTest(Case):
+    def test_an_out_folder_that_is_not_a_build_is_refused_and_kept(self):
+        self.out.mkdir()
+        (self.out / "build.json").write_text('{"something": "else"}')
+        (self.out / "mine.txt").write_text("mine")
+        code, err = self.build()
+        self.assertEqual(code, 1)
+        self.assertIn("is not empty and not an earlier build of this tool; refused", err)
+        self.assertEqual(sorted(p.name for p in self.out.iterdir()), ["build.json", "mine.txt"])
+
+    def test_a_failed_build_leaves_the_earlier_one_and_a_rerun_works(self):
+        code, err = self.build()
+        self.assertEqual(code, 0, err)
+        before = sorted(p.relative_to(self.out).as_posix() for p in self.out.rglob("*"))
+        record = (self.out / "build.json").read_bytes()
+        example = self.copy_example()
+        path = example / "templates" / "windows" / "setup.iss.in"
+        path.write_text(path.read_text().replace("DefaultGroupName=@PRODUCT@", "DefaultGroupName=docxy"))
+        code, err = self.build(example=example)
+        self.assertEqual(code, 1)
+        self.assertIn("failed its check", err)
+        self.assertEqual(sorted(p.relative_to(self.out).as_posix() for p in self.out.rglob("*")), before)
+        self.assertEqual((self.out / "build.json").read_bytes(), record)
+        # Nothing of the failed attempt is left beside it.
+        self.assertEqual(sorted(p.name for p in self.out.parent.iterdir() if p.name.startswith(".out")), [])
+        code, err = self.build()
+        self.assertEqual(code, 0, err)
+
+    def test_a_failed_first_build_leaves_no_out_folder(self):
+        (self.release / "xlsxy-linux-x86_64").write_bytes(b"changed")
+        code, err = self.build()
+        self.assertEqual(code, 1)
+        self.assertFalse(self.out.exists())
+
+
+class DownloadTest(Case):
+    def test_the_cache_is_the_users_own(self):
+        old = os.environ.get("XDG_CACHE_HOME")
+        self.addCleanup(lambda: os.environ.__setitem__("XDG_CACHE_HOME", old) if old else os.environ.pop("XDG_CACHE_HOME", None))
+        os.environ["XDG_CACHE_HOME"] = str(self.tmp / "cache")
+        self.assertEqual(rebrand.default_cache("v1"), self.tmp / "cache" / "rebrand" / "v1")
+
+    def test_a_cached_file_that_fails_its_hash_is_fetched_again(self):
+        cache = self.tmp / "cache"
+        cache.mkdir()
+        for name in rebrand.ASSETS:
+            shutil.copyfile(self.release / name, cache / name)
+        (cache / "docxy-linux-x86_64").write_bytes(b"tampered")
+        fetched = []
+
+        def urlopen(url):
+            name = url.rsplit("/", 1)[1]
+            fetched.append(name)
+            self.assertEqual(url, f"https://github.com/yeroo/docxy/releases/download/v9.8.7/{name}")
+            return io.BytesIO((self.release / name).read_bytes())
+
+        real = rebrand.urllib.request.urlopen
+        rebrand.urllib.request.urlopen = urlopen
+        self.addCleanup(setattr, rebrand.urllib.request, "urlopen", real)
+        code, err = run("build", "--pin", self.pin, "--download", "--cache", cache, "--out", self.out)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(fetched, ["docxy-linux-x86_64"])
+        self.assertEqual((cache / "docxy-linux-x86_64").read_bytes(), (self.release / "docxy-linux-x86_64").read_bytes())
+
+
 class IconTest(unittest.TestCase):
     def test_the_committed_icons_are_what_the_script_draws(self):
+        make_icons = load("make_icons", MAKE_ICONS)
         for name, data in make_icons.files():
             self.assertEqual((EXAMPLE / "icons" / name).read_bytes(), data, name)
 
@@ -541,16 +734,27 @@ class UpstreamDriftTest(unittest.TestCase):
         end = workflow.find("\n      - name: ", start + 1)
         return workflow[start:end]
 
+    @staticmethod
+    def names(member, text):
+        """Whether `text` names the file `member` as a whole name: `suite.pdb`
+        is not found inside `docxy_suite.pdb`."""
+        return re.search(r"(?<![\w.-])" + re.escape(member) + r"(?![\w.-])", text) is not None
+
+    def test_a_member_is_found_only_as_a_whole_name(self):
+        self.assertFalse(self.names("suite.pdb", "Copy-Item docxy_suite.pdb"))
+        self.assertTrue(self.names("suite.pdb", "@('suite.exe', 'suite.pdb')"))
+        self.assertTrue(self.names("libstd-*.so", "cp target/libstd-*.so out/"))
+
     def test_every_archive_member_is_one_the_release_packs(self):
         release = (REPO / ".github" / "workflows" / "release.yml").read_text()
         linux = self.step(release, "Package suite tarball")
         self.assertTrue(f"out/{rebrand.SUITE_LINUX_DIR}/docxy-suite" in linux)
         for member in rebrand.SUITE_LINUX_MEMBERS:
-            self.assertTrue(member in linux, f"{member} is not in the suite tarball step")
+            self.assertTrue(self.names(member, linux), f"{member} is not in the suite tarball step")
         windows = self.step(release, "Zip the suite and the Office COM shims")
         self.assertTrue(f"'dist\\{rebrand.SUITE_WINDOWS_DIR}'" in windows)
         for member in rebrand.SUITE_WINDOWS_MEMBERS:
-            self.assertTrue(member in windows, f"{member} is not in the suite zip step")
+            self.assertTrue(self.names(member, windows), f"{member} is not in the suite zip step")
         self.assertTrue("out\\docxy-office-shims-windows-x86_64.zip" in windows)
         self.assertTrue("package-shims.ps1 -OutDir dist/office-shims -Zip" in release)
         shims = (REPO / "tools" / "package-shims.ps1").read_text()

@@ -28,18 +28,47 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+# The launcher names the install folder in its Exec line: refuse the few
+# characters that line cannot carry without more quoting than it is worth.
+case "$prefix$bindir" in
+    *'"'*|*'`'*|*'$'*|*'\'*)
+        echo "install.sh: the folder names may not contain \" \` \$ or \\" >&2
+        exit 2 ;;
+esac
+
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+# Install only into an empty or missing folder, or over an earlier install
+# of this package, so uninstall.sh never has anything but its own to remove.
+if [ -d "$prefix" ] && [ "$(CDPATH= cd -- "$prefix" && pwd)" != "$here" ] &&
+   [ -n "$(ls -A "$prefix")" ] &&
+   ! grep -qx "app=@APP_ID@" "$prefix/.installed" 2>/dev/null; then
+    echo "install.sh: $prefix is not empty and holds no earlier install of @PRODUCT@; choose another --prefix" >&2
+    exit 1
+fi
+
 mkdir -p "$prefix" "$bindir"
 prefix=$(CDPATH= cd -- "$prefix" && pwd)
 bindir=$(CDPATH= cd -- "$bindir" && pwd)
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 
+# The package's own files, by path inside the folder: all uninstall.sh
+# removes. An earlier install's list is kept too, for files a newer package
+# no longer has.
+files=$(cd "$here" && find . \( -type f -o -type l \) ! -name .installed ! -name .installed-files | sed 's|^\./||')
 if [ "$here" != "$prefix" ]; then
     cp -Rp "$here"/. "$prefix"/
 fi
-
-# The record uninstall.sh reads: where the links and the launcher went.
 {
+    [ -f "$prefix/.installed-files" ] && cat "$prefix/.installed-files"
+    printf '%s\n' "$files"
+} | sort -u > "$prefix/.installed-files.new"
+mv "$prefix/.installed-files.new" "$prefix/.installed-files"
+
+# The record uninstall.sh reads: whose install this is, where the links and
+# the launcher went.
+{
+    echo "app=@APP_ID@"
     echo "bindir=$bindir"
     echo "data=$data"
 } > "$prefix/.installed"
@@ -48,9 +77,14 @@ for exe in "@SUITE_EXE@" "@DOCS_EXE@" "@SHEETS_EXE@"; do
     ln -sf "$prefix/$exe" "$bindir/$exe"
 done
 
+# The launcher's Exec line takes the path quoted, with % doubled; TryExec
+# takes it as is. Both go through sed, whose replacement needs \ & | escaped.
+sed_text() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }
+exec_path=$(sed_text "$(printf '%s' "$prefix/@SUITE_EXE@" | sed -e 's/%/%%/g')")
+try_path=$(sed_text "$prefix/@SUITE_EXE@")
 mkdir -p "$data/applications"
-sed -e "s|^Exec=@SUITE_EXE@ |Exec=\"$prefix/@SUITE_EXE@\" |" \
-    -e "s|^TryExec=@SUITE_EXE@\$|TryExec=$prefix/@SUITE_EXE@|" \
+sed -e "s|^Exec=@SUITE_EXE@ |Exec=\"$exec_path\" |" \
+    -e "s|^TryExec=@SUITE_EXE@\$|TryExec=$try_path|" \
     "$prefix/share/applications/@DESKTOP_ID@.desktop" \
     > "$data/applications/@DESKTOP_ID@.desktop"
 

@@ -359,6 +359,8 @@ What CI runs (`.github/workflows/ci.yml`):
   `python3 scripts/ui-linux-sweep.py`. The scripts' unit tests:
   `python3 -m unittest discover -s scripts -p 'test_*.py' -v`.
 - `python3 scripts/check-claude-md.py`: this file's budget and the area-note index.
+- The rebrand example (#2334, `docs/claude/branding.md`), on the Linux `test` leg:
+  `python3 -m unittest discover -s examples/branding/example-corp/tests -v`.
 - `suite/vendor/gpui_linux` is gpui_linux plus `suite/vendor/gpui_linux.patch` (#1966):
   `python3 scripts/vendor-gpui-linux.py --check`, then from `suite/` `cargo test
   --locked -p gpui_linux --lib -- wayland:: x11::clipboard:: activation:: x11::startup::`. A gpui bump re-vendors

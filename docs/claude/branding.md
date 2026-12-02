@@ -25,7 +25,14 @@ the repository root.
     `names.json` plus `VERSION`, `VERSION_NUMERIC` and the `COM_*` keys. It
     writes the Linux tarball (sorted, mtime 0, owner root, gzip mtime 0) and
     `out/windows/` (Inno Setup), then `out/build.json`, the record of every
-    file taken from the release with its hash and source.
+    file taken from the release with its hash and source. Its `tool` field
+    marks it as this tool's build.
+  - `build` works from private copies of the assets, hashed as they are
+    copied (`verify_assets`). It builds in `.<out>.building-*` beside `--out`
+    and renames that over `--out` only after the check (and ISCC) passed.
+    It refuses an `--out` that is not empty and not a build of this tool
+    (`is_build`). `--download` caches in `$XDG_CACHE_HOME/rebrand/<tag>` and
+    re-fetches a cached file whose hash is not the pinned one.
   - `check`: name and content scan for `docxy|xlsxy|yppxy|offxy|yeroo` and
     the three upstream installer AppIds, outside `allow-list.json` (exact
     strings, per path glob, `name` or `content`). Files in `build.json` are
@@ -33,15 +40,30 @@ the repository root.
     `@KEY@` left.
 - A `names.json` key that no template uses is refused unless the tool reads it
   (`TOOL_KEYS`: the exe, desktop and `.tlb` names).
+- Inno Setup reads `{` as a constant in `[Setup]`, `[Registry]` and the
+  other sections' parameters. A `names.json` value may not hold a brace,
+  except `WIN_INSTALL_DIR` (`INNO_CONSTANT_KEYS`). The CLSIDs reach
+  `registry.iss` as `COM_*_CLSID_INNO` (`{{`), and the plain ones stay for
+  `[Code]` string literals.
 - The shims zip ships its scripts (`install.ps1`, `uninstall.ps1`,
   `selftest.ps1`, `README.md`). `build` reads `install.ps1` only and stages
   only the six binaries and the two `.tlb` files, renamed.
 - `setup.iss` guards the whole shims component in `PrepareToInstall`, never
   per entry with `Check:`. Another HKCU owner of `Excel.Application` or
   `Word.Application` refuses the component unless the `shimsreplace` task is
-  chosen. Uninstall removes a ProgID or Office's CLSID only while it still
-  points at this install (`CurUninstallStepChanged`), as `uninstall.ps1`
-  does.
+  chosen. "Ours" means the shim CLSID's servers lie under this `{app}\shims\`
+  (`ServersAreOurs`), so docxy's own install of the same CLSIDs is another
+  owner. The COM entries carry no `uninsdelete*` flag:
+  `CurUninstallStepChanged` (`RemoveServerIfOurs`) removes the ProgIDs, the
+  shim CLSID and Office's CLSID only while they are still ours.
+- The `addtopath` task: `CurStepChanged(ssPostInstall)` appends `{app}` to
+  HKCU `Environment\Path` once (`AddToPath`), and uninstall takes every
+  matching entry out (`RemoveFromPath`).
+- Linux `install.sh` refuses a non-empty `--prefix` unless its `.installed`
+  says `app=<APP_ID>`. It refuses a double quote, backquote, dollar or
+  backslash in the folder names; `&`, `|` and `%` are escaped for sed and
+  the launcher's `Exec`. It lists the package's files in `.installed-files`. `uninstall.sh` removes only those,
+  then `rmdir`s the folders they leave empty, and never `rm -rf`s.
 - Release assets it needs (`release.yml`):
   - the Linux suite tarball (with `LICENSE` and `NOTICE`, no longer
     optional);
