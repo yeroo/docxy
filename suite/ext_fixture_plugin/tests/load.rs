@@ -1,8 +1,9 @@
 //! The suite's extension-plugin loader (#2330) against the real fixture
 //! plugin, the dylib this package builds. Here, not under `docxy/tests/`:
 //! cargo builds a package's library before its integration tests, so the
-//! fixture is always there when these run, beside the test exe in
-//! `target/<profile>/deps/`.
+//! fixture is always there when these run. Cargo always copies a `dylib`
+//! up into `target/<profile>/`, and [`fixture`] finds it from the test exe
+//! in either build-dir layout.
 //!
 //! Every library these tests open stays open for the life of the test
 //! process, as in the suite; on Linux they check `/proc/self/maps` to tell
@@ -14,19 +15,27 @@ use docxy_suite::ext_plugins::{Loaded, kinds_left_out, load_dir};
 use std::env::consts::{DLL_PREFIX, DLL_SUFFIX};
 use std::path::{Path, PathBuf};
 
-/// The fixture plugin cargo built for this test.
+/// The fixture plugin cargo built for this test: the nearest folder above
+/// the test exe that holds it.
+/// - In the old build-dir layout, the exe and the fixture are both in
+///   `target/<profile>/deps/`.
+/// - In the new layout, each unit has its own
+///   `target/<profile>/build/<package>/<hash>/out/`, so this finds the copy
+///   cargo always puts in `target/<profile>/` (it does so for every `dylib`).
 fn fixture() -> PathBuf {
     let exe = std::env::current_exe().expect("the test exe's path");
-    let built = exe
-        .parent()
-        .expect("the test exe's folder")
-        .join(format!("{DLL_PREFIX}docxy_ext_fixture{DLL_SUFFIX}"));
-    assert!(
-        built.is_file(),
-        "the fixture plugin is not at {}: cargo builds it before this test",
-        built.display()
-    );
-    built
+    let name = format!("{DLL_PREFIX}docxy_ext_fixture{DLL_SUFFIX}");
+    let found = exe
+        .ancestors()
+        .skip(1)
+        .map(|dir| dir.join(&name))
+        .find(|p| p.is_file());
+    found.unwrap_or_else(|| {
+        panic!(
+            "the fixture plugin {name} is in no folder above {}: cargo builds it before this test",
+            exe.display()
+        )
+    })
 }
 
 /// An empty folder of this test's own, holding the fixture under each of
