@@ -5,6 +5,7 @@
 # settings section, no verb, and nothing under app-info's `extensions`.
 
 test issue 2330 without the plugin file there is no card, no section and no verb
+  open copy:../fixtures/basic.docx
   call app-info {}
   assert reply.extensions is []
   call backstage {"action":"open"}

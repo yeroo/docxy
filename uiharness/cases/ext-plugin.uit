@@ -10,6 +10,8 @@
 ext-plugin docxy_ext_fixture
 
 test issue 2330 app-info lists the plugin with what it registered
+  # A document beside it, as the suite's own tabs stay.
+  open copy:../fixtures/basic.docx
   call app-info {}
   assert reply.extensions.0.kinds.0 is plugin-fixture
   assert reply.extensions.0.kinds.-1 is plugin-fixture
