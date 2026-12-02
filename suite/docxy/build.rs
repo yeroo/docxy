@@ -69,6 +69,13 @@ fn plugin_runtime() {
         Ok("macos") => {
             println!("cargo:rustc-link-arg-bins=-Wl,-rpath,@executable_path");
             println!("cargo:rustc-link-arg-bins=-Wl,-rpath,@executable_path/../Frameworks");
+            // `io-surface` links its framework only with its `link` feature,
+            // which core-video turns off. A static exe dead-strips the
+            // `IOSurface*` functions nothing calls, but a dylib exports and
+            // keeps them, so the suite library must link the framework itself.
+            // Every other framework crate in the macOS graph has its `link`
+            // feature on or links without one.
+            println!("cargo:rustc-link-lib=framework=IOSurface");
         }
         _ => {}
     }
