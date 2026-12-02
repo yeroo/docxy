@@ -106,6 +106,10 @@ issue number to find its notes.
   and `value` (#1989), a block's box beside a child table, margins
   through empty blocks, tables in indented blocks, a padding-less card's
   quirky edges (#2151).
+- `docs/claude/branding.md`: before changing `examples/branding/` or the
+  release assets it pins: a brand as a packaging project over unchanged
+  programs, the pin, the leak check and allow-list, the shims' whole-component
+  guard, the Windows suite and shims zips, sibling lookups by file name (#2334).
 - `docs/claude/email-html.md`: before changing `docxcore::export_email` (a `Document` as an
   e-mail body): inline styles only, lists and their `start`, safe links, `cid:` pictures and
   their media, the import round trip (#1948).

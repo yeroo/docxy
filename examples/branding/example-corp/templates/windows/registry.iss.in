@@ -1,0 +1,64 @@
+; @PRODUCT@ - the registry entries setup.iss includes. Per user (HKCU) only.
+;
+; Written by tools/rebrand.py from templates/windows/registry.iss.in.
+
+[Registry]
+; ---- File associations: the brand's own document ProgIDs ----
+Root: HKCU; Subkey: "Software\Classes\@PROGID_PREFIX@.docx"; ValueType: string; ValueData: "Word Document (@PRODUCT@)"; Flags: uninsdeletekey; Tasks: assocdocx
+Root: HKCU; Subkey: "Software\Classes\@PROGID_PREFIX@.docx\DefaultIcon"; ValueType: string; ValueData: "{app}\@APP_ID@.ico,0"; Tasks: assocdocx
+Root: HKCU; Subkey: "Software\Classes\@PROGID_PREFIX@.docx\shell\open\command"; ValueType: string; ValueData: """{app}\@SUITE_EXE@.exe"" ""%1"""; Tasks: assocdocx
+Root: HKCU; Subkey: "Software\Classes\.docx\OpenWithProgids"; ValueType: string; ValueName: "@PROGID_PREFIX@.docx"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assocdocx
+
+Root: HKCU; Subkey: "Software\Classes\@PROGID_PREFIX@.xlsx"; ValueType: string; ValueData: "Excel Workbook (@PRODUCT@)"; Flags: uninsdeletekey; Tasks: assocxlsx
+Root: HKCU; Subkey: "Software\Classes\@PROGID_PREFIX@.xlsx\DefaultIcon"; ValueType: string; ValueData: "{app}\@APP_ID@.ico,0"; Tasks: assocxlsx
+Root: HKCU; Subkey: "Software\Classes\@PROGID_PREFIX@.xlsx\shell\open\command"; ValueType: string; ValueData: """{app}\@SUITE_EXE@.exe"" ""%1"""; Tasks: assocxlsx
+Root: HKCU; Subkey: "Software\Classes\.xlsx\OpenWithProgids"; ValueType: string; ValueName: "@PROGID_PREFIX@.xlsx"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assocxlsx
+
+; ---- Default Programs: the brand's capabilities and registered-application name ----
+Root: HKCU; Subkey: "Software\@VENDOR@"; Flags: uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\@VENDOR@\@PRODUCT@"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\@VENDOR@\@PRODUCT@\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "@PRODUCT@"
+Root: HKCU; Subkey: "Software\@VENDOR@\@PRODUCT@\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "@PRODUCT@ - documents and workbooks"
+Root: HKCU; Subkey: "Software\@VENDOR@\@PRODUCT@\Capabilities\FileAssociations"; ValueType: string; ValueName: ".docx"; ValueData: "@PROGID_PREFIX@.docx"; Tasks: assocdocx
+Root: HKCU; Subkey: "Software\@VENDOR@\@PRODUCT@\Capabilities\FileAssociations"; ValueType: string; ValueName: ".xlsx"; ValueData: "@PROGID_PREFIX@.xlsx"; Tasks: assocxlsx
+Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "@PRODUCT@"; ValueData: "Software\@VENDOR@\@PRODUCT@\Capabilities"; Flags: uninsdeletevalue
+
+; ---- Office automation (COM) ----
+; The ProgIDs and CLSIDs below are the upstream ones, never renamed: the unchanged
+; servers register and answer under them, and the apps that automate Office
+; ask for exactly these. Only the display names are the brand's. The values
+; come from the pinned release's office-shims install.ps1.
+;
+; Each server: its own coclass, both activation paths (in-process .dll and
+; out-of-process .exe), its ProgID back-link; Office's CLSID shadowed so
+; `new X.Application()` reaches it too; the ProgIDs mapped to it. Setup's
+; PrepareToInstall refuses the component if another program owns a ProgID;
+; uninstall removes a ProgID or Office's CLSID only while it is still ours.
+
+; Excel
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_SHIM_CLSID@"; ValueType: string; ValueData: "@COM_FRIENDLY_EXCEL@ automation server"; Flags: uninsdeletekey; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_SHIM_CLSID@\LocalServer32"; ValueType: string; ValueData: """{app}\shims\@COM_EXCEL_SERVER_EXE@"" /automation"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_SHIM_CLSID@\InprocServer32"; ValueType: string; ValueData: "{app}\shims\@COM_EXCEL_SERVER_DLL@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_SHIM_CLSID@\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_SHIM_CLSID@\ProgID"; ValueType: string; ValueData: "@COM_EXCEL_PROGID@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_OFFICE_CLSID@\LocalServer32"; ValueType: string; ValueData: """{app}\shims\@COM_EXCEL_SERVER_EXE@"" /automation"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_OFFICE_CLSID@\InprocServer32"; ValueType: string; ValueData: "{app}\shims\@COM_EXCEL_SERVER_DLL@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_EXCEL_OFFICE_CLSID@\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\@COM_EXCEL_PROGID@"; ValueType: string; ValueData: "@COM_FRIENDLY_EXCEL@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\@COM_EXCEL_PROGID@\CLSID"; ValueType: string; ValueData: "@COM_EXCEL_SHIM_CLSID@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\@COM_EXCEL_PROGID_VERSIONED@"; ValueType: string; ValueData: "@COM_FRIENDLY_EXCEL@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\@COM_EXCEL_PROGID_VERSIONED@\CLSID"; ValueType: string; ValueData: "@COM_EXCEL_SHIM_CLSID@"; Components: shims
+
+; Word
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_SHIM_CLSID@"; ValueType: string; ValueData: "@COM_FRIENDLY_WORD@ automation server"; Flags: uninsdeletekey; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_SHIM_CLSID@\LocalServer32"; ValueType: string; ValueData: """{app}\shims\@COM_WORD_SERVER_EXE@"" /automation"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_SHIM_CLSID@\InprocServer32"; ValueType: string; ValueData: "{app}\shims\@COM_WORD_SERVER_DLL@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_SHIM_CLSID@\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_SHIM_CLSID@\ProgID"; ValueType: string; ValueData: "@COM_WORD_PROGID@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_OFFICE_CLSID@\LocalServer32"; ValueType: string; ValueData: """{app}\shims\@COM_WORD_SERVER_EXE@"" /automation"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_OFFICE_CLSID@\InprocServer32"; ValueType: string; ValueData: "{app}\shims\@COM_WORD_SERVER_DLL@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\CLSID\@COM_WORD_OFFICE_CLSID@\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\@COM_WORD_PROGID@"; ValueType: string; ValueData: "@COM_FRIENDLY_WORD@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\@COM_WORD_PROGID@\CLSID"; ValueType: string; ValueData: "@COM_WORD_SHIM_CLSID@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\@COM_WORD_PROGID_VERSIONED@"; ValueType: string; ValueData: "@COM_FRIENDLY_WORD@"; Components: shims
+Root: HKCU; Subkey: "Software\Classes\@COM_WORD_PROGID_VERSIONED@\CLSID"; ValueType: string; ValueData: "@COM_WORD_SHIM_CLSID@"; Components: shims
