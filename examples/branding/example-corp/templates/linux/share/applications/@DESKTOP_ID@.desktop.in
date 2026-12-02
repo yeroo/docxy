@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=@PRODUCT@
+GenericName=Documents and spreadsheets
+Comment=Edit Word documents and Excel workbooks
+Exec=@SUITE_EXE@ %F
+TryExec=@SUITE_EXE@
+Icon=@DESKTOP_ID@
+Terminal=false
+Categories=Office;WordProcessor;Spreadsheet;
+MimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;
+StartupNotify=true
+StartupWMClass=io.github.yeroo.docxy

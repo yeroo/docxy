@@ -1,0 +1,123 @@
+#!/bin/sh
+# Install @PRODUCT@ (@VENDOR@) for the current user.
+#
+#   ./install.sh [--prefix DIR] [--bindir DIR]
+#
+# Copies this folder to DIR (default ~/.local/opt/@APP_ID@), links
+# @SUITE_EXE@, @DOCS_EXE@ and @SHEETS_EXE@ into --bindir (default ~/.local/bin),
+# and adds the launcher, its icons and the .docx/.xlsx associations to your
+# XDG data folder (${XDG_DATA_HOME:-~/.local/share}). Nothing outside your
+# home folder is touched. Run DIR/uninstall.sh to remove it all again.
+set -eu
+
+prefix="$HOME/.local/opt/@APP_ID@"
+bindir="$HOME/.local/bin"
+
+usage() {
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --prefix) [ $# -ge 2 ] || { usage >&2; exit 2; }; prefix=$2; shift 2 ;;
+        --prefix=*) prefix=${1#--prefix=}; shift ;;
+        --bindir) [ $# -ge 2 ] || { usage >&2; exit 2; }; bindir=$2; shift 2 ;;
+        --bindir=*) bindir=${1#--bindir=}; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "install.sh: unknown argument: $1" >&2; usage >&2; exit 2 ;;
+    esac
+done
+
+# The launcher names the install folder in its Exec line: refuse the few
+# characters that line cannot carry without more quoting than it is worth.
+case "$prefix$bindir" in
+    *'"'*|*'`'*|*'$'*|*'\'*)
+        echo "install.sh: the folder names may not contain \" \` \$ or \\" >&2
+        exit 2 ;;
+esac
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+
+# The package's own files, by path inside the folder, as the package lists
+# them in .package-files: all uninstall.sh removes. Never a listing of the
+# folder, which may hold the user's own files. An earlier install's list is
+# kept too, for files a newer package no longer has. Checked before
+# anything is written.
+if [ ! -f "$here/.package-files" ]; then
+    echo "install.sh: $here/.package-files is missing; unpack the package again" >&2
+    exit 1
+fi
+while IFS= read -r rel; do
+    case "$rel" in
+        ''|/*|..|../*|*/../*|*/..)
+            echo "install.sh: .package-files names $rel, outside the package; refused" >&2
+            exit 1 ;;
+    esac
+done < "$here/.package-files"
+
+# Install only into an empty or missing folder, or over an earlier install
+# of this package, so uninstall.sh never has anything but its own to remove.
+if [ -d "$prefix" ] && [ "$(CDPATH= cd -- "$prefix" && pwd)" != "$here" ] &&
+   [ -n "$(ls -A "$prefix")" ] &&
+   ! grep -qx "app=@APP_ID@" "$prefix/.installed" 2>/dev/null; then
+    echo "install.sh: $prefix is not empty and holds no earlier install of @PRODUCT@; choose another --prefix" >&2
+    exit 1
+fi
+
+mkdir -p "$prefix" "$bindir"
+prefix=$(CDPATH= cd -- "$prefix" && pwd)
+bindir=$(CDPATH= cd -- "$bindir" && pwd)
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+
+if [ "$here" != "$prefix" ]; then
+    cp -Rp "$here"/. "$prefix"/
+fi
+{
+    if [ -f "$prefix/.installed-files" ]; then cat "$prefix/.installed-files"; fi
+    cat "$here/.package-files"
+} | sort -u > "$prefix/.installed-files.new"
+mv "$prefix/.installed-files.new" "$prefix/.installed-files"
+
+# The record uninstall.sh reads: whose install this is, where the links and
+# the launcher went.
+{
+    echo "app=@APP_ID@"
+    echo "bindir=$bindir"
+    echo "data=$data"
+} > "$prefix/.installed"
+
+for exe in "@SUITE_EXE@" "@DOCS_EXE@" "@SHEETS_EXE@"; do
+    ln -sf "$prefix/$exe" "$bindir/$exe"
+done
+
+# The launcher's Exec line takes the path quoted, with % doubled; TryExec
+# takes it as is. Both go through sed, whose replacement needs \ & | escaped.
+sed_text() { printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'; }
+exec_path=$(sed_text "$(printf '%s' "$prefix/@SUITE_EXE@" | sed -e 's/%/%%/g')")
+try_path=$(sed_text "$prefix/@SUITE_EXE@")
+mkdir -p "$data/applications"
+sed -e "s|^Exec=@SUITE_EXE@ |Exec=\"$exec_path\" |" \
+    -e "s|^TryExec=@SUITE_EXE@\$|TryExec=$try_path|" \
+    "$prefix/share/applications/@DESKTOP_ID@.desktop" \
+    > "$data/applications/@DESKTOP_ID@.desktop"
+
+for icon in "$prefix"/share/icons/hicolor/*/apps/@DESKTOP_ID@.png; do
+    size=$(basename "$(dirname "$(dirname "$icon")")")
+    mkdir -p "$data/icons/hicolor/$size/apps"
+    cp "$icon" "$data/icons/hicolor/$size/apps/@DESKTOP_ID@.png"
+done
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$data/applications" >/dev/null 2>&1 || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t "$data/icons/hicolor" >/dev/null 2>&1 || true
+fi
+
+echo "Installed @PRODUCT@ in $prefix"
+echo "  commands: $bindir/@SUITE_EXE@, $bindir/@DOCS_EXE@, $bindir/@SHEETS_EXE@"
+echo "  launcher: $data/applications/@DESKTOP_ID@.desktop"
+case ":$PATH:" in
+    *":$bindir:"*) ;;
+    *) echo "  note: $bindir is not on your PATH" ;;
+esac

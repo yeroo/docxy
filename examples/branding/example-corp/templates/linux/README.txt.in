@@ -1,0 +1,18 @@
+@PRODUCT@ @VERSION@ for Linux (x86_64)
+@VENDOR@ - @URL@ - @SUPPORT_EMAIL@
+
+Install for the current user:
+
+    ./install.sh                     # into ~/.local/opt/@APP_ID@
+    ./install.sh --prefix DIR        # somewhere else
+
+Then start @PRODUCT@ from your desktop's app list, or run:
+
+    @SUITE_EXE@                      the desktop suite (documents and workbooks)
+    @DOCS_EXE@ FILE.docx             @DOCS_NAME@, in the terminal
+    @SHEETS_EXE@ FILE.xlsx           @SHEETS_NAME@, in the terminal
+
+Remove it with uninstall.sh in the install folder.
+
+LICENSE and NOTICE list the open-source software in this package and its
+licences.

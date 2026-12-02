@@ -1,0 +1,57 @@
+#!/bin/sh
+# Remove @PRODUCT@ (@VENDOR@) as install.sh put it in place: the command
+# links, the launcher and its icons, then the package's own files in this
+# folder (as install.sh listed them) and the folders that leaves empty.
+# Anything else in this folder, and your documents and settings, stay.
+set -eu
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if ! grep -qx "app=@APP_ID@" "$here/.installed" 2>/dev/null || [ ! -f "$here/.installed-files" ]; then
+    echo "uninstall.sh: $here holds no install of @PRODUCT@ made by install.sh; nothing removed" >&2
+    exit 1
+fi
+bindir=$(sed -n 's/^bindir=//p' "$here/.installed")
+data=$(sed -n 's/^data=//p' "$here/.installed")
+
+for exe in "@SUITE_EXE@" "@DOCS_EXE@" "@SHEETS_EXE@"; do
+    link="$bindir/$exe"
+    # Only a link that points into this folder is ours.
+    if [ -L "$link" ] && [ "$(readlink "$link")" = "$here/$exe" ]; then
+        rm -f "$link"
+    fi
+done
+
+rm -f "$data/applications/@DESKTOP_ID@.desktop"
+for icon in "$data"/icons/hicolor/*/apps/@DESKTOP_ID@.png; do
+    [ -e "$icon" ] && rm -f "$icon"
+done
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database "$data/applications" >/dev/null 2>&1 || true
+fi
+
+# The listed files only: relative paths inside this folder, nothing that
+# climbs out of it. Then their folders, deepest first, when empty.
+while IFS= read -r rel; do
+    case "$rel" in
+        ''|/*|..|../*|*/../*|*/..) continue ;;
+    esac
+    rm -f "$here/$rel"
+done < "$here/.installed-files"
+while IFS= read -r rel; do
+    dir=$(dirname "$rel")
+    while [ "$dir" != "." ] && [ "$dir" != "/" ]; do
+        echo "$dir"
+        dir=$(dirname "$dir")
+    done
+done < "$here/.installed-files" | sort -ru | while IFS= read -r dir; do
+    case "$dir" in
+        /*|..|../*|*/../*|*/..) continue ;;
+    esac
+    rmdir "$here/$dir" 2>/dev/null || true
+done
+rm -f "$here/.installed" "$here/.installed-files"
+if rmdir "$here" 2>/dev/null; then
+    echo "Removed @PRODUCT@ from $here"
+else
+    echo "Removed @PRODUCT@ from $here; the folder keeps files that were not the package's"
+fi

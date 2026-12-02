@@ -34,6 +34,11 @@ jobs:
       - name: CLAUDE.md budget and area-note index
         if: runner.os == 'Linux'
         run: python3 scripts/check-claude-md.py
+      # The rebrand example's pin, build, leak check and installer (#2334):
+      # stdlib Python and sh, no toolchain.
+      - name: Branding example (examples/branding/example-corp)
+        if: runner.os == 'Linux'
+        run: python3 -m unittest discover -s examples/branding/example-corp/tests -v
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy

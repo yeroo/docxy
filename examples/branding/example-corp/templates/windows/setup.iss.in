@@ -1,0 +1,262 @@
+; @PRODUCT@ @VERSION@ - Inno Setup script for @VENDOR@'s Windows installer.
+;
+; Written by tools/rebrand.py from templates/windows/setup.iss.in; edit the
+; template and names.json, not this file. Compile it on Windows, in this
+; folder, with Inno Setup 6:
+;
+;   ISCC.exe setup.iss            -> Output\@APP_ID@-setup.exe
+;
+; A per-user install (no administrator rights): the program files go to
+; @WIN_INSTALL_DIR@, and the registry entries to HKCU only.
+
+[Setup]
+AppId={{@WIN_APPID@}
+AppName=@PRODUCT@
+AppVersion=@VERSION@
+AppVerName=@PRODUCT@ @VERSION@
+AppPublisher=@VENDOR@
+AppPublisherURL=@URL@
+AppSupportURL=@URL@
+AppContact=@SUPPORT_EMAIL@
+DefaultDirName=@WIN_INSTALL_DIR@
+DefaultGroupName=@PRODUCT@
+DisableProgramGroupPage=yes
+UninstallDisplayName=@PRODUCT@
+UninstallDisplayIcon={app}\@APP_ID@.ico
+OutputDir=Output
+OutputBaseFilename=@APP_ID@-setup
+SetupIconFile=icons\@APP_ID@.ico
+WizardImageFile=icons\wizard-image.bmp
+WizardSmallImageFile=icons\wizard-small.bmp
+WizardStyle=modern
+LicenseFile=files\LICENSE
+Compression=lzma2/max
+SolidCompression=yes
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+ChangesAssociations=yes
+ChangesEnvironment=yes
+VersionInfoVersion=@VERSION_NUMERIC@
+VersionInfoCompany=@VENDOR@
+VersionInfoProductName=@PRODUCT@
+VersionInfoDescription=@PRODUCT@ installer
+
+[Types]
+Name: "full"; Description: "@PRODUCT@ and the terminal apps"
+Name: "custom"; Description: "Choose the parts"; Flags: iscustom
+
+[Components]
+Name: "suite"; Description: "@PRODUCT@ (desktop documents and workbooks)"; Types: full custom; Flags: fixed
+Name: "terminal"; Description: "@DOCS_NAME@ and @SHEETS_NAME@ (terminal apps)"; Types: full
+Name: "shims"; Description: "Office automation: apps that drive Word or Excel through COM use @PRODUCT@ instead"; Types: custom
+
+[Tasks]
+Name: "desktopicon"; Description: "Create a desktop shortcut"; Components: suite; Flags: unchecked
+Name: "assocdocx"; Description: "Open .docx files with @PRODUCT@"; Components: suite
+Name: "assocxlsx"; Description: "Open .xlsx files with @PRODUCT@"; Components: suite
+Name: "addtopath"; Description: "Add @DOCS_EXE@ and @SHEETS_EXE@ to my PATH"; Components: terminal; Flags: unchecked
+Name: "shimsreplace"; Description: "Replace another program's Word.Application / Excel.Application registration for this user"; Components: shims; Flags: unchecked
+
+[Files]
+; The desktop suite: its executable renamed, the suite library, the Rust
+; standard library and the debug symbols its crash log reads keep their names
+; (the executable loads them by those names).
+Source: "files\@SUITE_EXE@.exe"; DestDir: "{app}"; Components: suite; Flags: ignoreversion
+Source: "files\suite.pdb"; DestDir: "{app}"; Components: suite; Flags: ignoreversion
+Source: "files\docxy_suite.dll"; DestDir: "{app}"; Components: suite; Flags: ignoreversion
+Source: "files\docxy_suite.pdb"; DestDir: "{app}"; Components: suite; Flags: ignoreversion skipifsourcedoesntexist
+Source: "files\std-*.dll"; DestDir: "{app}"; Components: suite; Flags: ignoreversion
+Source: "icons\@APP_ID@.ico"; DestDir: "{app}"; Components: suite; Flags: ignoreversion
+Source: "files\LICENSE"; DestDir: "{app}"; Components: suite; Flags: ignoreversion
+Source: "files\NOTICE"; DestDir: "{app}"; Components: suite; Flags: ignoreversion
+; The terminal apps; @DOCS_EXE@ finds its PDF reader beside it as @DOCS_EXE@-pdf.exe.
+Source: "files\@DOCS_EXE@.exe"; DestDir: "{app}"; Components: terminal; Flags: ignoreversion
+Source: "files\@DOCS_EXE@-pdf.exe"; DestDir: "{app}"; Components: terminal; Flags: ignoreversion
+Source: "files\@SHEETS_EXE@.exe"; DestDir: "{app}"; Components: terminal; Flags: ignoreversion
+; The Office automation servers and their type libraries.
+Source: "files\shims\*"; DestDir: "{app}\shims"; Components: shims; Flags: ignoreversion
+
+[Icons]
+Name: "{group}\@PRODUCT@"; Filename: "{app}\@SUITE_EXE@.exe"; IconFilename: "{app}\@APP_ID@.ico"; Components: suite
+Name: "{group}\Uninstall @PRODUCT@"; Filename: "{uninstallexe}"
+Name: "{userdesktop}\@PRODUCT@"; Filename: "{app}\@SUITE_EXE@.exe"; IconFilename: "{app}\@APP_ID@.ico"; Tasks: desktopicon
+
+#include "registry.iss"
+
+[Run]
+; Register the type libraries per user (early-bound, out-of-process callers need them).
+Filename: "{app}\shims\@COM_EXCEL_TYPELIB_TOOL@"; Parameters: "register ""{app}\shims\@TLB_EXCEL@"""; Components: shims; Flags: runhidden waituntilterminated; StatusMsg: "Registering the Excel automation type library..."
+Filename: "{app}\shims\@COM_WORD_TYPELIB_TOOL@"; Parameters: "register ""{app}\shims\@TLB_WORD@"""; Components: shims; Flags: runhidden waituntilterminated; StatusMsg: "Registering the Word automation type library..."
+Filename: "{app}\@SUITE_EXE@.exe"; Description: "Start @PRODUCT@ now"; Flags: nowait postinstall skipifsilent
+
+[Code]
+const
+  ClassesKey = 'Software\Classes\';
+  EnvironmentKey = 'Environment';
+
+{ ---- Office automation (COM) -------------------------------------------- }
+
+{ This installation's servers folder, lower case, ending in a backslash. }
+function ShimsDir(): String;
+begin
+  Result := Lowercase(AddBackslash(ExpandConstant('{app}')) + 'shims\');
+end;
+
+{ Whether a CLSID's registered servers are this installation's: its
+  in-process or out-of-process server lies in ShimsDir. Another install of
+  the same servers (the same CLSID elsewhere) is not ours. }
+function ServersAreOurs(Clsid: String): Boolean;
+var
+  Server: String;
+begin
+  Result := False;
+  if RegQueryStringValue(HKCU, ClassesKey + 'CLSID\' + Clsid + '\InprocServer32', '', Server) then
+    Result := Pos(ShimsDir(), Lowercase(Server)) > 0;
+  if (not Result) and RegQueryStringValue(HKCU, ClassesKey + 'CLSID\' + Clsid + '\LocalServer32', '', Server) then
+    Result := Pos(ShimsDir(), Lowercase(Server)) > 0;
+end;
+
+{ The CLSID a ProgID maps to for this user, or '' when it maps to none. }
+function MappedClsid(ProgId: String): String;
+var
+  Clsid: String;
+begin
+  if RegQueryStringValue(HKCU, ClassesKey + ProgId + '\CLSID', '', Clsid) then
+    Result := Clsid
+  else
+    Result := '';
+end;
+
+{ Whether ProgId is free for this installation's server: unmapped, or mapped
+  to the shim's CLSID with this installation's servers behind it (a repair or
+  an upgrade in place). }
+function ShimMayTake(ProgId, ShimClsid: String): Boolean;
+var
+  Existing: String;
+begin
+  Existing := MappedClsid(ProgId);
+  Result := (Existing = '') or
+    ((CompareText(Existing, ShimClsid) = 0) and ServersAreOurs(ShimClsid));
+end;
+
+{ The whole Office automation component is refused, never half registered,
+  when another program (or another install of these servers) owns
+  Word.Application or Excel.Application for this user, unless the "replace"
+  task was chosen. PrepareToInstall runs in silent installs too. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if WizardIsComponentSelected('shims') and not WizardIsTaskSelected('shimsreplace') then
+  begin
+    if not ShimMayTake('@COM_EXCEL_PROGID@', '@COM_EXCEL_SHIM_CLSID@') then
+      Result := '@COM_EXCEL_PROGID@ already belongs to another program (' + MappedClsid('@COM_EXCEL_PROGID@') + '). '
+    else if not ShimMayTake('@COM_WORD_PROGID@', '@COM_WORD_SHIM_CLSID@') then
+      Result := '@COM_WORD_PROGID@ already belongs to another program (' + MappedClsid('@COM_WORD_PROGID@') + '). ';
+    if Result <> '' then
+      Result := Result + 'Go back and leave out Office automation, or choose to replace that registration.';
+  end;
+end;
+
+{ At uninstall, one server's registrations are removed only while they are
+  still this installation's: another program, or another install of the
+  same servers, may have taken them over since. The ProgIDs go first, while
+  the shim's CLSID still shows whose they are. }
+procedure RemoveServerIfOurs(ProgId, VersionedProgId, ShimClsid, OfficeClsid, TypelibTool, Typelib: String);
+var
+  Ours: Boolean;
+  ResultCode: Integer;
+begin
+  Ours := ServersAreOurs(ShimClsid);
+  { The type library is registered by its library ID, which another install
+    of the same servers shares: unregister it only for our own servers. }
+  if Ours then
+    Exec(ShimsDir() + TypelibTool, 'unregister "' + ShimsDir() + Typelib + '"', '',
+      SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  if Ours and (CompareText(MappedClsid(ProgId), ShimClsid) = 0) then
+    RegDeleteKeyIncludingSubkeys(HKCU, ClassesKey + ProgId);
+  if Ours and (CompareText(MappedClsid(VersionedProgId), ShimClsid) = 0) then
+    RegDeleteKeyIncludingSubkeys(HKCU, ClassesKey + VersionedProgId);
+  if Ours then
+    RegDeleteKeyIncludingSubkeys(HKCU, ClassesKey + 'CLSID\' + ShimClsid);
+  if ServersAreOurs(OfficeClsid) then
+    RegDeleteKeyIncludingSubkeys(HKCU, ClassesKey + 'CLSID\' + OfficeClsid);
+end;
+
+{ ---- PATH (the "addtopath" task) ----------------------------------------- }
+
+{ Whether the user's PATH holds Dir as one of its entries, in any case. }
+function PathHolds(Dir: String): Boolean;
+var
+  Value: String;
+begin
+  Result := RegQueryStringValue(HKCU, EnvironmentKey, 'Path', Value) and
+    (Pos(';' + Lowercase(RemoveBackslashUnlessRoot(Dir)) + ';', ';' + Lowercase(Value) + ';') > 0);
+end;
+
+{ Append Dir to the user's PATH once. }
+procedure AddToPath(Dir: String);
+var
+  Value: String;
+begin
+  if PathHolds(Dir) then
+    exit;
+  if not RegQueryStringValue(HKCU, EnvironmentKey, 'Path', Value) then
+    Value := '';
+  if (Value <> '') and (Value[Length(Value)] <> ';') then
+    Value := Value + ';';
+  RegWriteExpandStringValue(HKCU, EnvironmentKey, 'Path', Value + RemoveBackslashUnlessRoot(Dir));
+end;
+
+{ Take every entry that is Dir (in any case) out of the user's PATH, keeping
+  the others in their order. }
+procedure RemoveFromPath(Dir: String);
+var
+  Value, Rest, Entry, Kept: String;
+  Cut: Integer;
+begin
+  if not RegQueryStringValue(HKCU, EnvironmentKey, 'Path', Value) then
+    exit;
+  Dir := Lowercase(RemoveBackslashUnlessRoot(Dir));
+  Rest := Value;
+  Kept := '';
+  while Rest <> '' do
+  begin
+    Cut := Pos(';', Rest);
+    if Cut = 0 then
+    begin
+      Entry := Rest;
+      Rest := '';
+    end else
+    begin
+      Entry := Copy(Rest, 1, Cut - 1);
+      Rest := Copy(Rest, Cut + 1, Length(Rest));
+    end;
+    if (Entry <> '') and (Lowercase(RemoveBackslashUnlessRoot(Entry)) <> Dir) then
+    begin
+      if Kept <> '' then
+        Kept := Kept + ';';
+      Kept := Kept + Entry;
+    end;
+  end;
+  if Kept <> Value then
+    RegWriteExpandStringValue(HKCU, EnvironmentKey, 'Path', Kept);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if (CurStep = ssPostInstall) and WizardIsTaskSelected('addtopath') then
+    AddToPath(ExpandConstant('{app}'));
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    RemoveServerIfOurs('@COM_EXCEL_PROGID@', '@COM_EXCEL_PROGID_VERSIONED@', '@COM_EXCEL_SHIM_CLSID@', '@COM_EXCEL_OFFICE_CLSID@',
+      '@COM_EXCEL_TYPELIB_TOOL@', '@TLB_EXCEL@');
+    RemoveServerIfOurs('@COM_WORD_PROGID@', '@COM_WORD_PROGID_VERSIONED@', '@COM_WORD_SHIM_CLSID@', '@COM_WORD_OFFICE_CLSID@',
+      '@COM_WORD_TYPELIB_TOOL@', '@TLB_WORD@');
+    RemoveFromPath(ExpandConstant('{app}'));
+  end;
+end;

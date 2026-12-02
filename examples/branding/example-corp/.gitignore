@@ -1,0 +1,3 @@
+# Build output (tools/rebrand.py build --out out) and Python caches.
+/out/
+__pycache__/

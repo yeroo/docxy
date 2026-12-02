@@ -325,7 +325,7 @@ jobs:
 
       - name: Stage the Office COM shims
         shell: pwsh
-        run: ./tools/package-shims.ps1 -OutDir dist/office-shims
+        run: ./tools/package-shims.ps1 -OutDir dist/office-shims -Zip
 
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
@@ -348,17 +348,53 @@ jobs:
           if ($exes.Count -ne 3) { throw "expected 3 installers, got $($exes.Count)" }
           $exes | ForEach-Object { $_.Name }
 
+      # The installers' files as plain zips, for packaging downstream without
+      # rebuilding (a rebrand, #2334: examples/branding/). The suite zip holds
+      # what suite.iss [Files] installs from suite\target\release (suite.exe
+      # keeps its name), plus LICENSE and NOTICE; the shims zip is
+      # package-shims.ps1's folder.
+      - name: Zip the suite and the Office COM shims
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = 'suite\target\release'
+          $dir = 'dist\docxy-suite'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          foreach ($f in @('suite.exe', 'suite.pdb', 'docxy_suite.dll')) {
+            Copy-Item -LiteralPath (Join-Path $src $f) $dir
+          }
+          # Optional, as in suite.iss (skipifsourcedoesntexist).
+          $pdb = Join-Path $src 'docxy_suite.pdb'
+          if (Test-Path -LiteralPath $pdb) { Copy-Item -LiteralPath $pdb $dir }
+          $std = @(Get-ChildItem (Join-Path $src 'std-*.dll'))
+          if ($std.Count -eq 0) { throw "no std-*.dll in $src" }
+          $std | Copy-Item -Destination $dir
+          Copy-Item -LiteralPath LICENSE, NOTICE $dir
+          Compress-Archive -Path $dir -DestinationPath out\docxy-suite-windows-x86_64.zip
+          Copy-Item -LiteralPath dist\office-shims.zip out\docxy-office-shims-windows-x86_64.zip
+          foreach ($z in Get-ChildItem out\*.zip) {
+            $h = (Get-FileHash -Algorithm SHA256 -LiteralPath $z.FullName).Hash.ToLower()
+            [IO.File]::WriteAllText("$($z.FullName).sha256", "$h  $($z.Name)`n")
+            Get-Content "$($z.FullName).sha256"
+          }
+
       - name: Upload installers
         uses: actions/upload-artifact@v7
         with:
           name: windows-installers
-          path: out/*.exe
+          path: |
+            out/*.exe
+            out/*.zip
+            out/*.zip.sha256
 
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: out/*.exe
+          files: |
+            out/*.exe
+            out/*.zip
+            out/*.zip.sha256
 
   linux-packages:
     name: Linux packages (desktop suite tarball)
@@ -408,7 +444,8 @@ jobs:
           cp suite/target/release/suite out/docxy-suite/docxy-suite
           # The suite library and std it links (#2330), found beside it ($ORIGIN).
           cp suite/target/release/libdocxy_suite.so suite/target/release/libstd-*.so out/docxy-suite/
-          cp LICENSE out/docxy-suite/ 2>/dev/null || true
+          # Attribution, which a downstream package ships unchanged (#2334).
+          cp LICENSE NOTICE out/docxy-suite/
           tar -C out -czf out/docxy-suite-linux-x86_64.tar.gz docxy-suite
           ( cd out && sha256sum docxy-suite-linux-x86_64.tar.gz > docxy-suite-linux-x86_64.tar.gz.sha256 )
           tar -tzf out/docxy-suite-linux-x86_64.tar.gz

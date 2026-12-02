@@ -1,0 +1,75 @@
+{
+  "_about": "Every user-visible name of the Example Corp package. Each key is a @KEY@ placeholder in templates/ or a name tools/rebrand.py reads; 'comment' says what it changes. Example Corp is a fictional company.",
+  "VENDOR": {
+    "value": "Example Corp",
+    "comment": "The publisher: the installer's publisher, the registry folder under HKCU\\Software, and the Linux README."
+  },
+  "PRODUCT": {
+    "value": "Example Office",
+    "comment": "The desktop suite's name: Start menu and desktop shortcuts, the Linux launcher, the installer's title, 'Word Document (Example Office)', Default Programs."
+  },
+  "DOCS_NAME": {
+    "value": "Example Docs",
+    "comment": "The terminal document editor's name in the installer and the Linux README."
+  },
+  "SHEETS_NAME": {
+    "value": "Example Sheets",
+    "comment": "The terminal spreadsheet editor's name in the installer and the Linux README."
+  },
+  "APP_ID": {
+    "value": "example-office",
+    "comment": "The package's file-name stem: the tarball, the Linux install folder (~/.local/opt/example-office), the setup .exe, the .ico."
+  },
+  "DESKTOP_ID": {
+    "value": "com.example.office",
+    "comment": "The Linux desktop entry and icon name (com.example.office.desktop, com.example.office.png)."
+  },
+  "SUITE_EXE": {
+    "value": "example-office",
+    "comment": "The desktop suite's executable, without .exe."
+  },
+  "DOCS_EXE": {
+    "value": "example-docs",
+    "comment": "The terminal document editor's executable, without .exe. Its PDF reader is installed beside it as <DOCS_EXE>-pdf, the name it looks for first."
+  },
+  "SHEETS_EXE": {
+    "value": "example-sheets",
+    "comment": "The terminal spreadsheet editor's executable, without .exe."
+  },
+  "WIN_APPID": {
+    "value": "ED1E7D9B-432D-4F9D-8930-6BF29F5200F5",
+    "comment": "The Windows installer's own AppId GUID. Make a new one for your brand (python3 -c 'import uuid; print(uuid.uuid4())') and never change it afterwards: upgrades and uninstall find the installed copy by it."
+  },
+  "WIN_INSTALL_DIR": {
+    "value": "{autopf}\\Example Corp\\Example Office",
+    "comment": "The Windows install folder, in Inno Setup's notation ({autopf} is the per-user Programs folder for a per-user install)."
+  },
+  "PROGID_PREFIX": {
+    "value": "ExampleCorp.Office",
+    "comment": "The document ProgIDs the file associations use: ExampleCorp.Office.docx and ExampleCorp.Office.xlsx."
+  },
+  "TLB_EXCEL": {
+    "value": "example-office-excel.tlb",
+    "comment": "The installed file name of the Excel automation type library (its contents and library ID stay docxy's)."
+  },
+  "TLB_WORD": {
+    "value": "example-office-word.tlb",
+    "comment": "The installed file name of the Word automation type library (its contents and library ID stay docxy's)."
+  },
+  "COM_FRIENDLY_EXCEL": {
+    "value": "Example Office Excel",
+    "comment": "The display name of the Excel automation server in the registry (the ProgID and CLSID keys' default value). The ProgIDs and CLSIDs themselves are never renamed."
+  },
+  "COM_FRIENDLY_WORD": {
+    "value": "Example Office Word",
+    "comment": "The display name of the Word automation server in the registry."
+  },
+  "URL": {
+    "value": "https://www.example.com/office",
+    "comment": "The product page: the installer's publisher and support links."
+  },
+  "SUPPORT_EMAIL": {
+    "value": "support@example.com",
+    "comment": "The support contact in the installer and the Linux README."
+  }
+}

@@ -120,8 +120,8 @@ impl Killer {
 // ---- finding the child ---------------------------------------------------------
 
 /// Where `docxy-pdf` is: `$DOCXY_PDF` when set (whether or not a file is
-/// there, so the status can name it), else next to this executable, else
-/// on `PATH`.
+/// there, so the status can name it), else next to this executable (see
+/// [`beside`]), else on `PATH` as `docxy-pdf`.
 pub(crate) fn find_child() -> Result<PathBuf, String> {
     find_child_in(
         std::env::var_os("DOCXY_PDF"),
@@ -147,12 +147,11 @@ pub(crate) fn find_child_in(
             ))
         };
     }
-    let beside = exe
+    if let Some(p) = exe
         .as_deref()
-        .and_then(Path::parent)
-        .map(|d| d.join(&name))
-        .filter(|p| p.is_file());
-    if let Some(p) = beside {
+        .map(beside)
+        .and_then(|c| c.into_iter().find(|p| p.is_file()))
+    {
         return Ok(p);
     }
     if let Some(path) = path {
@@ -164,6 +163,42 @@ pub(crate) fn find_child_in(
         }
     }
     Err(format!("{EXE} was not found"))
+}
+
+/// The child's places next to the executable `exe`, in the order tried:
+/// `<exe's name>-pdf` first, so a brand that renames `docxy` to
+/// `example-docs` renames the child to `example-docs-pdf` beside it (#2334),
+/// then `docxy-pdf`. For `docxy` itself the two are one place, tried once.
+pub(crate) fn beside(exe: &Path) -> Vec<PathBuf> {
+    let Some(dir) = exe.parent() else {
+        return Vec::new();
+    };
+    let suffix = std::env::consts::EXE_SUFFIX;
+    let name = format!("{EXE}{suffix}");
+    let mut places = Vec::new();
+    if let Some(own) = exe
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .map(|n| own_child_name(n, suffix))
+        && own != name
+    {
+        places.push(dir.join(own));
+    }
+    places.push(dir.join(name));
+    places
+}
+
+/// The child's name for an executable called `exe_name`: the name without
+/// the platform's executable `suffix` (in any case, `Example-Docs.EXE`),
+/// then `-pdf` and the suffix. Only that suffix is taken off, so a dotted
+/// name on Linux keeps its dots (`ex.docs` -> `ex.docs-pdf`).
+pub(crate) fn own_child_name(exe_name: &str, suffix: &str) -> String {
+    let cut = exe_name.len().saturating_sub(suffix.len());
+    let stem = match exe_name.get(cut..) {
+        Some(end) if !suffix.is_empty() && end.eq_ignore_ascii_case(suffix) => &exe_name[..cut],
+        _ => exe_name,
+    };
+    format!("{stem}-pdf{suffix}")
 }
 
 // ---- the child -------------------------------------------------------------------

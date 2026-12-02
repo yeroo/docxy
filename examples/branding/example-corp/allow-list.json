@@ -1,0 +1,47 @@
+{
+  "_about": "Upstream names the branded package may keep. Each entry allows one exact string in the file names ('in': 'name') or the contents ('in': 'content') of the output paths its glob matches, and says why. Paths are relative to the build's --out folder; a tarball's members are '<tarball>!<member>'. Files taken from the release unchanged are never content-checked (their hashes are), only their names.",
+  "allow": [
+    {
+      "in": "name",
+      "path": "linux/*.tar.gz!*/libdocxy_suite.so",
+      "string": "libdocxy_suite.so",
+      "reason": "The suite library: the suite executable loads it by this name, so renaming it would need a rebuild."
+    },
+    {
+      "in": "content",
+      "path": "linux/*.tar.gz!*/.package-files",
+      "string": "libdocxy_suite.so",
+      "reason": "The package's own file list, which install.sh records for uninstall.sh, names the suite library (see the file-name entry)."
+    },
+    {
+      "in": "name",
+      "path": "windows/files/docxy_suite.dll",
+      "string": "docxy_suite",
+      "reason": "The suite library: the suite executable loads it by this name, so renaming it would need a rebuild."
+    },
+    {
+      "in": "name",
+      "path": "windows/files/docxy_suite.pdb",
+      "string": "docxy_suite",
+      "reason": "The suite library's debug symbols: Windows finds them by the name recorded in the library, for the crash log's file and line."
+    },
+    {
+      "in": "content",
+      "path": "windows/setup.iss",
+      "string": "docxy_suite.dll",
+      "reason": "The installer copies the suite library under its own name (see the file-name entry)."
+    },
+    {
+      "in": "content",
+      "path": "windows/setup.iss",
+      "string": "docxy_suite.pdb",
+      "reason": "The installer copies the suite library's debug symbols under their own name."
+    },
+    {
+      "in": "content",
+      "path": "linux/*.tar.gz!*/share/applications/*.desktop",
+      "string": "StartupWMClass=io.github.yeroo.docxy",
+      "reason": "The suite's windows carry this Wayland app ID and X11 class (it is in the program), and the desktop matches them to this launcher by it."
+    }
+  ]
+}
