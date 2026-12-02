@@ -368,6 +368,11 @@ jobs:
       - name: Build desktop suite
         run: cargo build --release --manifest-path suite/Cargo.toml --features html-export
 
+      # The suite library is a Rust dylib (#2330); Windows caps a DLL at 65,535
+      # exports (LNK1189), and this build's Linux count is the proxy.
+      - name: The suite library's export count
+        run: python3 scripts/check-dylib-exports.py suite/target/release/libdocxy_suite.so
+
       # The terminal apps' Linux binaries come from the `build` matrix; this adds the
       # desktop suite, which is a gpui app (X11 and Wayland).
       - name: Package suite tarball

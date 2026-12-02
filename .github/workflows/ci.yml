@@ -221,6 +221,11 @@ jobs:
         run: cargo clippy --manifest-path suite/Cargo.toml --all-targets --locked -- -D warnings
       - name: Test
         run: xvfb-run -a cargo test --manifest-path suite/Cargo.toml --locked
+      # The suite library is a Rust dylib (#2330), and a Windows DLL exports at most
+      # 65,535 symbols (LNK1189): Linux's count is the proxy, checked on the debug
+      # library the Test step built (the one Windows' `cargo test` links).
+      - name: The suite library's export count (debug)
+        run: python3 scripts/check-dylib-exports.py suite/target/debug/libdocxy_suite.so
       # Terminal docxy's PDF viewer against the real child (#2259): the root
       # workspace's docxy and the suite workspace's docxy-pdf (built by the Test
       # step for pdfpages' tests) speak one protocol in two workspaces, and only
@@ -277,6 +282,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends             pkg-config clang cmake             libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev             libx11-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev             libwayland-dev libvulkan-dev mesa-vulkan-drivers             libfontconfig-dev libfreetype-dev libasound2-dev libssl-dev libzstd-dev             xvfb openbox x11-utils
       - name: Build release suite
         run: cargo build --release --locked --manifest-path suite/Cargo.toml
+      # The release library's export count, under the Windows DLL cap (#2330).
+      - name: The suite library's export count (release)
+        run: python3 scripts/check-dylib-exports.py suite/target/release/libdocxy_suite.so
       # The terminal editors beside it: the terminal-*.uit scripts run them in a
       # pseudo-terminal, found next to uiharness (#1204). The fixture format
       # plugin too: project-plugin.uit's `plugin yppx_fixture` copies it from
