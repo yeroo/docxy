@@ -64,19 +64,37 @@ fn bad_id(id: &str) -> Option<&'static str> {
     None
 }
 
-/// The kinds `install` keeps, in order, and one line for each it leaves out:
-/// a bad id ([`bad_id`]) or one an earlier kind already has.
+/// The tests' shorthand for [`validate_from`] with every kind `main`'s.
+#[cfg(test)]
 pub(crate) fn validate(kinds: Vec<ext::ExtKind>) -> (Vec<Registered>, Vec<String>) {
+    let (kept, errors) = validate_from(kinds.into_iter().map(|k| (None, k)).collect());
+    (kept, errors.into_iter().map(|(_, e)| e).collect())
+}
+
+/// The kinds `install` keeps, in order, and one line for each it leaves out:
+/// a bad id ([`bad_id`]) or one an earlier kind already has. Each kind says
+/// where it came from: `None` for the ones `main` passed, an extension
+/// plugin's file name (#2330) for its own, which the line for one left out
+/// names; each line comes with that origin.
+pub(crate) fn validate_from(
+    kinds: Vec<(Option<String>, ext::ExtKind)>,
+) -> (Vec<Registered>, Vec<(Option<String>, String)>) {
     let mut kept: Vec<Registered> = Vec::new();
     let mut errors = Vec::new();
-    for k in kinds {
+    for (origin, k) in kinds {
         let why = bad_id(&k.id).or_else(|| {
             kept.iter()
                 .any(|r| r.id.as_str() == k.id)
                 .then_some("an earlier kind has its id")
         });
         if let Some(why) = why {
-            errors.push(format!("extension tab kind '{}' not loaded: {why}", k.id));
+            let from = origin
+                .as_ref()
+                .map_or_else(String::new, |f| format!(" from plugin {f}"));
+            errors.push((
+                origin,
+                format!("extension tab kind '{}'{from} not loaded: {why}", k.id),
+            ));
             continue;
         }
         kept.push(Registered {
@@ -144,6 +162,29 @@ mod tests {
         assert!(errors[1].contains("'Notes'"));
         assert!(errors[3].contains("suite's own"));
         assert!(errors[6].contains("earlier kind"));
+    }
+
+    /// #2330: a plugin's kind whose id `main`'s or an earlier plugin's has
+    /// is left out, the line naming the plugin's file.
+    #[test]
+    fn a_plugins_repeated_id_is_left_out_naming_its_file() {
+        let (kept, errors) = validate_from(vec![
+            (None, kind("notes")),
+            (Some("docxy_ext_a.so".into()), kind("cards")),
+            (Some("docxy_ext_b.so".into()), kind("cards")),
+            (Some("docxy_ext_b.so".into()), kind("notes")),
+        ]);
+        let ids: Vec<&str> = kept.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["notes", "cards"]);
+        assert_eq!(errors.len(), 2, "{errors:?}");
+        for (origin, line) in &errors {
+            assert_eq!(origin.as_deref(), Some("docxy_ext_b.so"));
+            assert!(line.contains("from plugin docxy_ext_b.so"), "{line}");
+            assert!(line.contains("earlier kind"), "{line}");
+        }
+        // `main`'s own say no plugin.
+        let (_, errors) = validate(vec![kind("x"), kind("x")]);
+        assert!(!errors[0].contains("plugin"), "{}", errors[0]);
     }
 
     #[test]

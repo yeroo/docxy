@@ -444,7 +444,7 @@ fn distances_default_to_half_an_inch() {
 
 /// `uiharness/fixtures/header-inherit.docx` (`word-header-footer.uit`) is
 /// this module's PAG-CASE-019 document. Regenerate it with
-/// `UPDATE_HF_FIXTURE=1 cargo test --manifest-path suite/Cargo.toml uiharness_fixture`.
+/// `UPDATE_HF_FIXTURE=1 cargo test uiharness_fixture`, from `suite/`.
 #[test]
 fn the_uiharness_fixture_is_the_pag_case_019_shape() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

@@ -812,7 +812,7 @@ testing is extracted as a free function and covered by plain `#[test]`s in
 `main.rs`:
 
 ```sh
-cargo test --manifest-path suite/Cargo.toml   # the pure helpers
+(cd suite && cargo test)   # the pure helpers
 cargo test -p gridcore                        # the chart model + xlsx round-trip
 ```
 

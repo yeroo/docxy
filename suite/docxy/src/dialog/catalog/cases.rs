@@ -93,8 +93,8 @@ fn themes_text() -> String {
 fn file_text(s: Surface, tests: &[String]) -> String {
     let mut out = format!(
         "# GENERATED from suite/docxy/src/dialog/catalog/entries.rs by\n\
-         # `UPDATE_INPUTS_TYPING=1 cargo test --manifest-path suite/Cargo.toml\n\
-         # inputs_typing_case_is_current`; do not edit by hand (#1029).\n\
+         # `UPDATE_INPUTS_TYPING=1 cargo test inputs_typing_case_is_current`\n\
+         # from suite/; do not edit by hand (#1029).\n\
          #\n\
          # Every editable field of every {} dialog, typed into with real keys\n\
          # only: `real-key` and `real-type` go through the window's own input\n\

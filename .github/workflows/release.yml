@@ -58,13 +58,20 @@ jobs:
       # suite workspace (PdfCraft needs a newer Rust than the root's MSRV and is a
       # git dependency); it needs none of gpui's system packages. Stripped: the
       # suite's release profile keeps line tables for its crash log (79 MB on
-      # Linux), and the child writes none (10 MB).
+      # Linux), and the child writes none (10 MB). Run from the root on purpose:
+      # cargo reads suite/.cargo/config.toml (`-C prefer-dynamic`, #2330) only
+      # when it runs in suite/, so this one-file child links std statically.
       - name: Build docxy-pdf
         env:
           CARGO_NET_GIT_FETCH_WITH_CLI: "true"
           CARGO_PROFILE_RELEASE_DEBUG: "false"
           CARGO_PROFILE_RELEASE_STRIP: "true"
         run: cargo build --release --locked --manifest-path suite/Cargo.toml -p pdfpages --bin docxy-pdf
+      - name: docxy-pdf needs no shared std
+        if: runner.os == 'Linux'
+        run: |
+          ldd suite/target/release/docxy-pdf
+          ! ldd suite/target/release/docxy-pdf | grep -q 'libstd-'
 
       - name: Stage binaries + checksums
         shell: bash
@@ -298,8 +305,23 @@ jobs:
       - name: Build TUI (docxy + xlsxy)
         run: cargo build --release -p docxy -p xlsxy --features docxy/html-export
 
+      # From suite/, so cargo reads suite/.cargo/config.toml (`-C prefer-dynamic`,
+      # #2330); then the toolchain's std.dll beside suite.exe and docxy_suite.dll,
+      # where the installer takes them from.
       - name: Build desktop suite (suite.exe)
-        run: cargo build --release --manifest-path suite/Cargo.toml --features html-export
+        working-directory: suite
+        run: |
+          cargo build --release --features html-export
+          python ../scripts/stage-suite-runtime.py target/release
+
+      # Terminal docxy's docxy-pdf (#2259) ships as one file: a root run, which
+      # reads no suite/.cargo/config.toml and so links std statically, into a
+      # target folder of its own so the two flag sets never rebuild each other.
+      - name: Build docxy-pdf (one file)
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: "false"
+          CARGO_PROFILE_RELEASE_STRIP: "true"
+        run: cargo build --release --manifest-path suite/Cargo.toml -p pdfpages --bin docxy-pdf --target-dir suite/target/standalone
 
       - name: Stage the Office COM shims
         shell: pwsh
@@ -318,7 +340,7 @@ jobs:
           New-Item -ItemType Directory -Force $out | Out-Null
           & $iscc "/DAppVersion=$ver" "/DSrcDir=$PWD\suite\target\release" "/DIcoDir=$PWD\suite\docxy\assets" "/O$out" "packaging\inno\suite.iss"
           if ($LASTEXITCODE -ne 0) { throw "suite.iss compile failed ($LASTEXITCODE)" }
-          & $iscc "/DAppVersion=$ver" "/DSrcDir=$PWD\target\release" "/DPdfSrcDir=$PWD\suite\target\release" "/O$out" "packaging\inno\tui.iss"
+          & $iscc "/DAppVersion=$ver" "/DSrcDir=$PWD\target\release" "/DPdfSrcDir=$PWD\suite\target\standalone\release" "/O$out" "packaging\inno\tui.iss"
           if ($LASTEXITCODE -ne 0) { throw "tui.iss compile failed ($LASTEXITCODE)" }
           & $iscc "/DAppVersion=$ver" "/DSrcDir=$PWD\dist\office-shims" "/O$out" "packaging\inno\comshim.iss"
           if ($LASTEXITCODE -ne 0) { throw "comshim.iss compile failed ($LASTEXITCODE)" }
@@ -365,8 +387,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends             pkg-config clang cmake             libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev             libx11-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev             libwayland-dev libvulkan-dev             libfontconfig-dev libfreetype-dev libasound2-dev libssl-dev libzstd-dev
 
+      # From suite/, so cargo reads suite/.cargo/config.toml (`-C prefer-dynamic`,
+      # #2330); then the toolchain's libstd beside the exe and libdocxy_suite.so.
       - name: Build desktop suite
-        run: cargo build --release --manifest-path suite/Cargo.toml --features html-export
+        working-directory: suite
+        run: |
+          cargo build --release --features html-export
+          python3 ../scripts/stage-suite-runtime.py target/release
+
+      # The suite library is a Rust dylib (#2330); Windows caps a DLL at 65,535
+      # exports (LNK1189), and this build's Linux count is the proxy.
+      - name: The suite library's export count
+        run: python3 scripts/check-dylib-exports.py suite/target/release/libdocxy_suite.so
 
       # The terminal apps' Linux binaries come from the `build` matrix; this adds the
       # desktop suite, which is a gpui app (X11 and Wayland).
@@ -374,6 +406,8 @@ jobs:
         run: |
           mkdir -p out/docxy-suite
           cp suite/target/release/suite out/docxy-suite/docxy-suite
+          # The suite library and std it links (#2330), found beside it ($ORIGIN).
+          cp suite/target/release/libdocxy_suite.so suite/target/release/libstd-*.so out/docxy-suite/
           cp LICENSE out/docxy-suite/ 2>/dev/null || true
           tar -C out -czf out/docxy-suite-linux-x86_64.tar.gz docxy-suite
           ( cd out && sha256sum docxy-suite-linux-x86_64.tar.gz > docxy-suite-linux-x86_64.tar.gz.sha256 )
@@ -429,15 +463,36 @@ jobs:
       - name: Build TUI (docxy + xlsxy)
         run: cargo build --release -p docxy -p xlsxy --features docxy/html-export
 
+      # From suite/, so cargo reads suite/.cargo/config.toml (`-C prefer-dynamic`,
+      # and on macOS `-C rpath`, #2330); then the toolchain's libstd beside the
+      # exe and the suite library, where make-dmg.sh takes them into the app's
+      # Frameworks. The exe must name both through `@rpath`, or the app's
+      # `@executable_path/../Frameworks` rpath never applies.
       - name: Build desktop suite
-        run: cargo build --release --manifest-path suite/Cargo.toml --features html-export
+        working-directory: suite
+        run: |
+          cargo build --release --features html-export
+          python3 ../scripts/stage-suite-runtime.py target/release
+          otool -L target/release/suite
+          otool -L target/release/suite | grep -q '@rpath/libdocxy_suite.dylib'
+          otool -L target/release/suite | grep -q '@rpath/libstd-'
 
-      # docxy-pdf (#2259) comes from the suite build above, which builds every
-      # member of the suite workspace.
+      # docxy-pdf (#2259) ships as one file in the CLI tarball: a root run, which
+      # reads no suite/.cargo/config.toml and so links std statically, into a
+      # target folder of its own.
+      - name: Build docxy-pdf (one file)
+        env:
+          CARGO_PROFILE_RELEASE_DEBUG: "false"
+          CARGO_PROFILE_RELEASE_STRIP: "true"
+        run: |
+          cargo build --release --manifest-path suite/Cargo.toml -p pdfpages --bin docxy-pdf --target-dir suite/target/standalone
+          otool -L suite/target/standalone/release/docxy-pdf
+          ! otool -L suite/target/standalone/release/docxy-pdf | grep -q 'libstd-'
+
       - name: Package TUI tarball
         run: |
           mkdir -p out
-          tar -czf "out/docxy-cli-macos-aarch64.tar.gz" -C target/release docxy xlsxy -C "$PWD/suite/target/release" docxy-pdf
+          tar -czf "out/docxy-cli-macos-aarch64.tar.gz" -C target/release docxy xlsxy -C "$PWD/suite/target/standalone/release" docxy-pdf
           ( cd out && shasum -a 256 docxy-cli-macos-aarch64.tar.gz > docxy-cli-macos-aarch64.tar.gz.sha256 )
 
       - name: Build docxy.app + .dmg

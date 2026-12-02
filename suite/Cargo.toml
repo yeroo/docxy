@@ -6,7 +6,7 @@
 # (../docxcore, ../gridcore, ...) which remain owned by the root workspace.
 [workspace]
 resolver = "2"
-members = ["docxy", "pdfpages"]
+members = ["docxy", "pdfpages", "ext_fixture_plugin"]
 # The patched gpui_linux (#1966) is a path dependency, not a member: its own
 # lints and tests are upstream's, and `cargo test --workspace` stays ours.
 exclude = ["vendor/gpui_linux"]
@@ -74,39 +74,24 @@ hayro-postscript = { git = "https://github.com/storytold/craft-libs", rev = "e78
 [patch."https://github.com/zed-industries/zed"]
 gpui_linux = { path = "vendor/gpui_linux" }
 
-# gpui is laggy fully-unoptimized (per-frame/per-key redraw), so give it opt-level=1
-# for a smooth editor runtime while keeping compile time reasonable. It's a one-time
-# gpui recompile; our own crate then stays fast to iterate.
-[profile.dev.package.gpui]
-opt-level = 1
-[profile.dev.package.gpui_platform]
-opt-level = 1
-
-# The PDF renderer (#2245) is 25-40x slower unoptimized, and the suite's tests
-# render the PDF corpus through it.
-[profile.dev.package.hayro]
+# Every crate at opt-level 2 in dev builds (and `cargo test`, whose profile
+# inherits dev), #2330: the suite library is a Rust dylib, and a Windows DLL
+# exports at most 65,535 symbols (LNK1189). rustc shares generic
+# instantiations across crates (`share-generics`) at opt-level 0, 1, `s` and
+# `z`: a crate built so exports its instantiations of every upstream generic,
+# and the dylib re-exports them all, 535,485 symbols on Linux. At 2 nothing
+# is shared: 52,691, against release's 50,817. The suite's own crate at 0
+# over dependencies at 2 still exports 94,563, so it is at 2 too; a one-line
+# rebuild of it takes about as long either way (24 s against 21 s here), a
+# clean build about three times as long. `scripts/check-dylib-exports.py`
+# keeps the count under 60,000 in CI. This also covers gpui (laggy
+# unoptimized) and the PDF renderer (#2245, 25-40x slower unoptimized, and
+# the tests render the corpus through it), which had entries of their own at
+# 1 and 2. A crate gets an entry of its own only to go higher: a named entry
+# beats `"*"`, so one below 2 would share again.
+[profile.dev]
 opt-level = 2
-[profile.dev.package.hayro-interpret]
-opt-level = 2
-[profile.dev.package.hayro-syntax]
-opt-level = 2
-[profile.dev.package.hayro-cmap]
-opt-level = 2
-[profile.dev.package.hayro-jbig2]
-opt-level = 2
-[profile.dev.package.vello_common]
-opt-level = 2
-[profile.dev.package.vello_cpu]
-opt-level = 2
-[profile.dev.package.lopdf]
-opt-level = 2
-[profile.dev.package.pdfcraft-render]
-opt-level = 2
-[profile.dev.package.craft-pdf]
-opt-level = 2
-[profile.dev.package.pdfcraft-forms]
-opt-level = 2
-[profile.dev.package.pdfcraft-annot]
+[profile.dev.package."*"]
 opt-level = 2
 
 # Line tables in release builds, so a backtrace in crash.log names the source

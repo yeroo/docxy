@@ -76,7 +76,9 @@ starts it on the file, and real-key, real-type and pointer-click write real
 key and mouse bytes into its terminal (#1204). A suite script may start with
 `plugin <name>` lines: each format plugin named (yppx_fixture, the test
 fixture) is copied from beside uiharness into the sandbox's docxy/plugins
-before the suite starts. An `ext fixture` line has its Mail tabs drawn by
+before the suite starts; `ext-plugin <name>` lines copy each extension
+plugin named (docxy_ext_fixture) from beside the suite into the folder every
+launch points DOCXY_EXT_PLUGIN_DIR at (#2330). An `ext fixture` line has its Mail tabs drawn by
 the suite's test extension, an embedded document view (#1873); `ext fixture
 ribbon` has it describe its ribbon to the suite (#1870).
 An `os <windows|linux|macos>...` line runs the script only there; elsewhere
@@ -423,6 +425,13 @@ fn run_scripts(a: &Args) -> Result<String, String> {
     } else {
         None
     };
+    // The extension plugins a script's `ext-plugin` lines name are built
+    // beside the suite (#2330).
+    if let Some(exe) = &exe {
+        for name in scripts.iter().flat_map(|(_, _, s)| &s.ext_plugins) {
+            uiharness::launch::find_ext_plugin(name, exe)?;
+        }
+    }
     let run = Run::create(&a.run_dir).map_err(|e| format!("{}: {e}", a.run_dir.display()))?;
     // ⚠️ The default sandbox must be one no other run can name, because the app
     // persists into it: `quit` writes `session.json` plus a hot sidecar holding
@@ -504,6 +513,12 @@ fn run_scripts(a: &Args) -> Result<String, String> {
         if let Some(dir) = &plugin_bin
             && let Err(e) = uiharness::launch::install_plugins(&sandbox, &script.plugins, dir)
         {
+            all_passed = false;
+            out.push_str(&format!("  ERROR {e}\n"));
+            break;
+        }
+        // Its extension plugins too, into the folder the launch points it at.
+        if let Err(e) = uiharness::launch::install_ext_plugins(&sandbox, &script.ext_plugins, exe) {
             all_passed = false;
             out.push_str(&format!("  ERROR {e}\n"));
             break;

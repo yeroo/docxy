@@ -1,0 +1,54 @@
+# Extension plugins (#2330). The script's `ext-plugin docxy_ext_fixture` line
+# copies the test extension plugin (suite/ext_fixture_plugin, a Rust dylib
+# built beside the suite) into the folder this instance reads its plugins
+# from (DOCXY_EXT_PLUGIN_DIR, the sandbox's ext-plugins/). It registers the
+# tab kind `plugin-fixture` with a settings section ("Plugin Fixture
+# Options") and the control namespace `pluginfixture`, whose `read` on its
+# tab says the line the tab draws and how many times it drew it. No `ext
+# fixture` line: the plugin's are the only extensions here.
+# ext-plugin-none.uit is the same suite without the file.
+ext-plugin docxy_ext_fixture
+
+test issue 2330 app-info lists the plugin with what it registered
+  # A document beside it, as the suite's own tabs stay.
+  open copy:../fixtures/basic.docx
+  call app-info {}
+  assert reply.extensions.0.kinds.0 is plugin-fixture
+  assert reply.extensions.0.kinds.-1 is plugin-fixture
+  assert reply.extensions.0.sections.0 is plugin-fixture
+  assert reply.extensions.0.namespaces.0 is pluginfixture
+  assert reply.extensions.0.mail is false
+  assert reply.extensions.0.left_out is []
+
+test issue 2330 a plugin in plugins adds its File New card and its tab, drawn by the plugin
+  call backstage {"action":"open"}
+  call backstage-page {"page":"new"}
+  call backstage {"action":"read"}
+  assert reply.cards.3.id is new-ext-card:plugin-fixture
+  assert reply.cards.3.name is "Plugin Fixture"
+  assert reply.cards.3.sub is "Loaded from plugins/"
+  assert reply.cards.3.kind is plugin-fixture
+  shot window
+  call new-card {"card":"new-ext-card:plugin-fixture"}
+  shot window
+  call tab-list {}
+  assert reply.tabs.-1.kind is plugin-fixture
+  assert reply.tabs.-1.title is "Plugin Fixture"
+  # The plugin's own verb, answered by its own surface: what it drew.
+  call pluginfixture.read {}
+  assert reply.text is "Drawn by the plugin-fixture extension plugin."
+  assert reply.renders is not 0
+
+test issue 2330 the plugin's settings section is drawn in File Settings
+  call backstage {"action":"open"}
+  call pointer-wheel {"region":"backstage-content","dy":-6000}
+  shot window
+  call ext-settings {}
+  assert reply.count is 1
+  assert reply.sections.0.id is plugin-fixture
+  assert reply.sections.0.kind is ext
+  assert reply.sections.0.label is "Plugin Fixture Options"
+  assert reply.sections.0.has_section is true
+  assert reply.sections.0.view_made is true
+  assert reply.sections.0.enabled is true
+  call backstage {"action":"close"}

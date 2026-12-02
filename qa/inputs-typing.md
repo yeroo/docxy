@@ -17,8 +17,8 @@ Every editable input in the suite is typed into with real keys by a case:
   `matches the catalogue` case.
 - **Adding or changing a dialog:** add or update its entry (how a person opens
   it, every editable control with a sample and what OK shows), run
-  `UPDATE_INPUTS_TYPING=1 cargo test --manifest-path suite/Cargo.toml
-  inputs_typing_case_is_current`, and commit the regenerated cases. A field the
+  `UPDATE_INPUTS_TYPING=1 cargo test inputs_typing_case_is_current` from
+  `suite/`, and commit the regenerated cases. A field the
   cases cannot type into says why (`skip`), and one whose OK they cannot check
   says why (`no_ok`); review those reasons like code.
 - **Inputs outside dialogs** (the formula bar, Find, the ribbon's font boxes,

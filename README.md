@@ -133,7 +133,8 @@ docxy assets/sample.docx
   renderer, shipped beside `docxy` in the release downloads (name it
   `docxy-pdf`, next to `docxy` or on your `PATH`, or point `DOCXY_PDF` at
   it; from source: `cargo build --release --manifest-path suite/Cargo.toml
-  -p pdfpages`). Without it docxy shows the PDF's text only and says why.
+  -p pdfpages --bin docxy-pdf`, run from the repository root, which links it
+  as one file). Without it docxy shows the PDF's text only and says why.
 
 ## Usage
 

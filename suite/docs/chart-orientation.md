@@ -419,7 +419,7 @@ that same order, which is what keeps the box identical before and after a save.
 ## Testing
 
 ```sh
-cargo test --manifest-path suite/Cargo.toml   # the pure helpers + the panel logic
+(cd suite && cargo test)   # the pure helpers + the panel logic
 cargo test -p gridcore                        # the model, the writer, the loader
 ```
 

@@ -131,8 +131,8 @@ PROFILE_MD="$(pluck profile)"
   echo "\`xlsxy\`, \`gridwasm\` and the TUI \`docxy\`, which build literals of it."
   echo
   echo '```bash'
-  echo "cargo build --manifest-path suite/Cargo.toml   # the GPUI desktop suite"
-  echo "cargo test  --manifest-path suite/Cargo.toml"
+  echo "(cd suite && cargo build)   # the GPUI desktop suite: from suite/, whose"
+  echo "(cd suite && cargo test)    # .cargo/config.toml (-C prefer-dynamic) cargo reads only there"
   echo "cargo build --all-targets                      # gridcore, xlsxy, gridwasm, lookxy, TUI"
   echo "cargo test  -p gridcore"
   echo "cargo clippy -p gridcore --all-targets -- -D warnings"

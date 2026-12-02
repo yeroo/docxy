@@ -15,10 +15,15 @@ not listed and on a listed case that passes.
 Each script's transcript, X11 logs and harness evidence land in
 <run>/<script>/; the table is also written to <run>/summary.txt and
 <run>/summary.json.
+
+The suite links the toolchain's shared std (#2330): before a run that needs
+the suite, the sweep copies it beside the suite exe
+(scripts/stage-suite-runtime.py), as the packages ship it.
 """
 import argparse
 from dataclasses import dataclass, field
 import datetime
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -28,6 +33,31 @@ import sys
 import time
 
 REPO = Path(__file__).resolve().parent.parent
+
+
+def stage_suite_runtime(folder, with_suite_lib=True):
+    """Put the toolchain's shared std in `folder` (#2330), through
+    scripts/stage-suite-runtime.py; returns the files staged. With
+    `with_suite_lib`, the suite library must be there already."""
+    spec = importlib.util.spec_from_file_location(
+        'stage_suite_runtime', REPO / 'scripts' / 'stage-suite-runtime.py')
+    stage = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(stage)
+    return stage.stage(folder, stage.std_dirs(), with_suite_lib=with_suite_lib)
+
+
+def runtime_folders(suite, child, runs_suite, opens_a_pdf):
+    """Where the sweep stages std before it runs (#2330), each with whether
+    the suite library must be there (only when a suite script runs): beside
+    the `suite` exe when a suite script runs; beside docxy-pdf (`child`, built by the suite's workspace,
+    std linked dynamically) when a terminal docxy script opens a PDF, which
+    is the same folder unless `DOCXY_PDF` names another."""
+    out = []
+    if runs_suite or (opens_a_pdf and child.parent == suite.parent):
+        out.append((suite.parent, runs_suite))
+    if opens_a_pdf and child.parent != suite.parent:
+        out.append((child.parent, False))
+    return out
 CASES = REPO / 'uiharness' / 'cases'
 EXPECTED = CASES / 'expected-failures.txt'
 EXPECTED_WINDOWS = CASES / 'expected-failures-windows.txt'
@@ -522,7 +552,7 @@ def main(argv=None):
     editors = {script_editor(texts[p]) for p in here}
     needed = []
     if None in editors:
-        needed.append((suite, 'cargo build --release --manifest-path suite/Cargo.toml'))
+        needed.append((suite, '(cd suite && cargo build --release)'))
     exe_suffix = '.exe' if sys.platform == 'win32' else ''
     for app in sorted(e for e in editors if e):
         needed.append((term_bin / f'{app}{exe_suffix}',
@@ -533,8 +563,7 @@ def main(argv=None):
     child = pdf_child(env, suite, exe_suffix).resolve()
     env['DOCXY_PDF'] = str(child)
     if any(opens_pdf(texts[p]) for p in here):
-        needed.append((child, 'cargo build --release --manifest-path suite/Cargo.toml '
-                              '-p pdfpages --bin docxy-pdf'))
+        needed.append((child, '(cd suite && cargo build --release -p pdfpages --bin docxy-pdf)'))
     # A suite script's format plugins are built beside uiharness.
     plugins = {n for p in here for n in script_plugins(texts[p])}
     for name in sorted(plugins):
@@ -543,6 +572,10 @@ def main(argv=None):
     for exe, build in needed:
         if not exe.is_file():
             parser.error(f'{exe} is missing; build it with: {build}')
+    pdf = any(opens_pdf(texts[p]) for p in here)
+    for folder, with_suite_lib in runtime_folders(suite, child, None in editors, pdf):
+        for staged in stage_suite_runtime(folder, with_suite_lib):
+            print(f'runtime: {staged}')
 
     stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')
     run = (args.run or REPO / 'uiharness-runs' / f'sweep-{stamp}').resolve()

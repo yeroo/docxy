@@ -178,7 +178,7 @@ still round-trips verbatim.
 ## Testing
 
 ```sh
-cargo test --manifest-path suite/Cargo.toml   # the panel's pure helpers
+(cd suite && cargo test)   # the panel's pure helpers
 cargo test -p gridcore                        # the writer, the loader, the round-trips
 ```
 

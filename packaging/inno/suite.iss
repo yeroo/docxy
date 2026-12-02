@@ -3,7 +3,10 @@
 ; Per-user (no UAC): installs suite.exe, a Start-Menu shortcut, and OPTIONAL
 ; file associations for .docx / .xlsx. Compile in CI with:
 ;   iscc /DAppVersion=%VER% /DSrcDir=<staging> packaging\inno\suite.iss
-; where <staging> holds suite.exe, suite.pdb and docxy.ico.
+; where <staging> holds suite.exe, suite.pdb and docxy.ico, and the runtime
+; suite.exe loads (#2330): the suite library docxy_suite.dll (its line tables
+; in docxy_suite.pdb) and the toolchain's std-*.dll, which
+; scripts\stage-suite-runtime.py copies there. Windows finds them beside the exe.
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -42,6 +45,9 @@ VersionInfoDescription=docxy desktop suite installer
 [Files]
 Source: "{#SrcDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcDir}\suite.pdb"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcDir}\docxy_suite.dll"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SrcDir}\docxy_suite.pdb"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#SrcDir}\std-*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#IcoDir}\docxy.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]

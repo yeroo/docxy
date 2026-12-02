@@ -77,6 +77,15 @@
 //! into the sandbox's `docxy/plugins/` before it launches the suite, which
 //! loads the format plugins there at start ([`crate::launch::install_plugins`]).
 //!
+//! ## Extension plugins
+//!
+//! A suite script may start with `ext-plugin <name>` lines (#2330): the runner
+//! copies each named Rust library (`docxy_ext_fixture`, which
+//! `suite/ext_fixture_plugin` builds beside the suite) into the sandbox's
+//! `ext-plugins/`, the folder every harness launch points the suite's
+//! `DOCXY_EXT_PLUGIN_DIR` at ([`crate::launch::install_ext_plugins`]). A
+//! script without the lines starts the suite with that folder empty.
+//!
 //! ## Help manuals
 //!
 //! A suite script may start with `manual <editor> <dir>` lines (before its
@@ -142,6 +151,9 @@ pub struct Script {
     /// `plugin <name>` lines: the format plugins the suite starts with
     /// ([`crate::launch::install_plugins`]).
     pub plugins: Vec<String>,
+    /// `ext-plugin <name>` lines: the extension plugins the suite starts with
+    /// ([`crate::launch::install_ext_plugins`], #2330).
+    pub ext_plugins: Vec<String>,
     /// A `start screen` line: the suite starts with no tab (#806).
     pub start_screen: bool,
     /// An `ext fixture` line: Mail tabs are the test extension's (#1873).
@@ -390,6 +402,7 @@ pub fn parse_script(text: &str) -> Result<Script, ScriptError> {
     let mut cases: Vec<Case> = Vec::new();
     let mut terminal: Option<TerminalSpec> = None;
     let mut plugins: Vec<String> = Vec::new();
+    let mut ext_plugins: Vec<String> = Vec::new();
     let mut start_screen = false;
     let mut ext_fixture = false;
     let mut ext_fixture_ribbon = false;
@@ -442,6 +455,21 @@ pub fn parse_script(text: &str) -> Result<Script, ScriptError> {
                 return Err(err(line, format!("the plugin '{name}' is named twice")));
             }
             plugins.push(name);
+            continue;
+        }
+
+        if head.eq_ignore_ascii_case("ext-plugin") {
+            if !cases.is_empty() {
+                return Err(err(line, "'ext-plugin' lines come before the first case"));
+            }
+            let name = parse_ext_plugin(&rest, line)?;
+            if ext_plugins.contains(&name) {
+                return Err(err(
+                    line,
+                    format!("the extension plugin '{name}' is named twice"),
+                ));
+            }
+            ext_plugins.push(name);
             continue;
         }
 
@@ -561,6 +589,12 @@ pub fn parse_script(text: &str) -> Result<Script, ScriptError> {
             "'plugin' installs a format plugin for the suite; a terminal script has none",
         ));
     }
+    if terminal.is_some() && !ext_plugins.is_empty() {
+        return Err(err(
+            0,
+            "'ext-plugin' installs an extension plugin for the suite; a terminal script has none",
+        ));
+    }
     if terminal.is_some() && !manuals.is_empty() {
         return Err(err(
             0,
@@ -595,6 +629,7 @@ pub fn parse_script(text: &str) -> Result<Script, ScriptError> {
     Ok(Script {
         terminal,
         plugins,
+        ext_plugins,
         start_screen,
         ext_fixture,
         ext_fixture_ribbon,
@@ -689,6 +724,35 @@ fn parse_plugin(rest: &str, line: usize) -> Result<String, ScriptError> {
             format!(
                 "'{name}' is not a format plugin's name: the suite loads `yppx_*` libraries, \
                  named here without the platform's prefix or extension (e.g. yppx_fixture)"
+            ),
+        ));
+    }
+    Ok(name.to_string())
+}
+
+/// `ext-plugin <name>`: an extension plugin's library name, `docxy_ext_*`
+/// without the platform's prefix or extension (#2330).
+fn parse_ext_plugin(rest: &str, line: usize) -> Result<String, ScriptError> {
+    let mut words = rest.split_whitespace();
+    let name = words.next().ok_or_else(|| {
+        err(
+            line,
+            "'ext-plugin' needs a library name, e.g. 'ext-plugin docxy_ext_fixture'",
+        )
+    })?;
+    if words.next().is_some() {
+        return Err(err(line, "'ext-plugin' takes one library name"));
+    }
+    let plain = name
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if !plain || !name.starts_with("docxy_ext_") || name.len() == "docxy_ext_".len() {
+        return Err(err(
+            line,
+            format!(
+                "'{name}' is not an extension plugin's name: the suite loads `docxy_ext_*` \
+                 libraries, named here without the platform's prefix or extension \
+                 (e.g. docxy_ext_fixture)"
             ),
         ));
     }
@@ -2328,9 +2392,56 @@ test t
         assert!(
             refused("plugin yppx_a\nplugin yppx_a\ntest t\n  open a\n").contains("named twice")
         );
+        assert!(parse_script(VALID).unwrap().ext_plugins.is_empty());
         assert!(refused("test t\n  open a\nplugin yppx_a\n").contains("before the first case"));
         assert!(
             refused("terminal yppxy\nplugin yppx_a\ntest t\n  open a\n")
+                .contains("a terminal script has none")
+        );
+    }
+
+    /// #2330: `ext-plugin` lines name the extension plugins a suite script
+    /// starts with, before the first case, each once, `docxy_ext_*` only.
+    #[test]
+    fn ext_plugin_lines_name_the_extension_plugins_a_suite_script_starts_with() {
+        let s = parse_script(
+            "ext-plugin docxy_ext_fixture
+ext-plugin docxy_ext_other-2  # a comment
+test t
+  open a.docx
+",
+        )
+        .unwrap();
+        assert_eq!(s.ext_plugins, ["docxy_ext_fixture", "docxy_ext_other-2"]);
+        assert!(s.plugins.is_empty());
+
+        let refused = |text: &str| parse_script(text).unwrap_err().to_string();
+        for (line, why) in [
+            ("ext-plugin", "needs a library name"),
+            ("ext-plugin docxy_ext_a docxy_ext_b", "one library name"),
+            ("ext-plugin yppx_fixture", "not an extension plugin's name"),
+            ("ext-plugin docxy_ext_", "not an extension plugin's name"),
+            (
+                "ext-plugin libdocxy_ext_fixture.so",
+                "not an extension plugin's name",
+            ),
+            (
+                "ext-plugin ../docxy_ext_fixture",
+                "not an extension plugin's name",
+            ),
+        ] {
+            let e = refused(&format!("{line}\ntest t\n  open a\n"));
+            assert!(e.contains(why), "{line}: {e}");
+        }
+        assert!(
+            refused("ext-plugin docxy_ext_a\next-plugin docxy_ext_a\ntest t\n  open a\n")
+                .contains("named twice")
+        );
+        assert!(
+            refused("test t\n  open a\next-plugin docxy_ext_a\n").contains("before the first case")
+        );
+        assert!(
+            refused("terminal yppxy\next-plugin docxy_ext_a\ntest t\n  open a\n")
                 .contains("a terminal script has none")
         );
     }

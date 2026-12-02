@@ -43,6 +43,16 @@ pub(crate) struct Raw {
 
 const RAW: Raw = include!(concat!(env!("OUT_DIR"), "/buildinfo.rs"));
 
+/// The commit this build was made from (`unknown` outside a git checkout).
+/// A `const`, so a crate that names it holds the value as it was when that
+/// crate was compiled: the suite's extension plugins compare theirs with the
+/// suite's (#2330).
+pub const COMMIT: &str = RAW.commit;
+
+/// Whether the working tree had changes when [`COMMIT`] was recorded. A
+/// `const`, as [`COMMIT`] is.
+pub const DIRTY: bool = RAW.dirty;
+
 /// A JSON-shaped value: what [`BuildInfo::json`] serializes. Private; hosts take
 /// the JSON text.
 #[derive(Clone, Debug, PartialEq)]

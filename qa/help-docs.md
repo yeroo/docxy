@@ -9,7 +9,7 @@ scrolling and the macOS chords.
 cover the layout, the history, the search and the F1 routing. This case covers
 what only a person at a real build can see.
 
-**Setup:** build the suite (`cargo build --release --manifest-path suite/Cargo.toml`).
+**Setup:** build the suite (`(cd suite && cargo build --release)`).
 Copy `helpdocs/tests/fixture/word` to `<config root>/docxy/manual/word` (the config
 root is `$DOCXY_CONFIG_DIR` when set, else `~/.config` on Linux,
 `~/Library/Application Support` on macOS, `%APPDATA%` on Windows). Turn the

@@ -18,6 +18,7 @@ fn main() {
     }
 
     delay_load_print_dlls();
+    plugin_runtime();
 
     #[cfg(windows)]
     {
@@ -35,6 +36,48 @@ fn main() {
         {
             println!("cargo:warning=failed to embed the app icon: {e:?}");
         }
+    }
+}
+
+/// The suite as the runtime its extension plugins link against (#2330).
+///
+/// `DOCXY_EXT_BUILD_BASE`: the package version and the rustc that built it,
+/// the first part of `ext::BUILD_ID_PARTS` (the commit, through `buildinfo`,
+/// is the rest), which `ext::export_plugin!` compiles into each plugin.
+///
+/// The `suite` exe finds the suite library and the toolchain's shared std
+/// beside itself, where cargo leaves the library in `target/<profile>/`,
+/// `scripts/stage-suite-runtime.py` puts std, and the packages put both:
+/// Linux through the `$ORIGIN` rpath; macOS through `@executable_path` and,
+/// in the app, `@executable_path/../Frameworks`, which apply because the
+/// suite library's install name is `@rpath/libdocxy_suite.dylib` (`-C rpath`
+/// in `suite/.cargo/config.toml`). Windows looks beside the exe first
+/// anyway.
+fn plugin_runtime() {
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let version = std::process::Command::new(rustc)
+        .arg("-V")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|v| v.trim().to_string())
+        .unwrap_or_else(|| "rustc unknown".to_string());
+    let pkg = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
+    println!("cargo:rustc-env=DOCXY_EXT_BUILD_BASE=docxy-suite {pkg}; {version}");
+    match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("linux") => println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN"),
+        Ok("macos") => {
+            println!("cargo:rustc-link-arg-bins=-Wl,-rpath,@executable_path");
+            println!("cargo:rustc-link-arg-bins=-Wl,-rpath,@executable_path/../Frameworks");
+            // `io-surface` links its framework only with its `link` feature,
+            // which core-video turns off. A static exe dead-strips the
+            // `IOSurface*` functions nothing calls, but a dylib exports and
+            // keeps them, so the suite library must link the framework itself.
+            // Every other framework crate in the macOS graph has its `link`
+            // feature on or links without one.
+            println!("cargo:rustc-link-lib=framework=IOSurface");
+        }
+        _ => {}
     }
 }
 

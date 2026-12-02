@@ -599,6 +599,11 @@ pub(crate) mod tests {
         ),
         ("main.rs", "io.github.yeroo.docxy", "the window's `app_id`"),
         (
+            "ext.rs",
+            "docxy-ext-build-id:",
+            "the extension plugin ABI's build-id marker (#2330), in a plugin's file, never shown",
+        ),
+        (
             "native_dialog.rs",
             // In two parts, so `native_dialog`'s scan for the call finds no call here.
             concat!("native_", "modal( outside Docxy::native_dialog: {stray:?}"),
@@ -620,6 +625,26 @@ pub(crate) mod tests {
             "the ribbon table's label, which `own_label` replaces",
         ),
         ("sheet_ribbon.rs", "about-docxy", "the About command's id"),
+        (
+            "ext_plugins.rs",
+            "docxy_ext_",
+            "an extension plugin's file-name prefix (#2330)",
+        ),
+        (
+            "ext_plugins.rs",
+            "libdocxy_ext_",
+            "an extension plugin's file-name prefix as cargo names it (#2330)",
+        ),
+        (
+            "ext_plugins.rs",
+            "docxy_ext_build_id_v1",
+            "an extension plugin's exported symbol (#2330)",
+        ),
+        (
+            "ext_plugins.rs",
+            "docxy_ext_register_v1",
+            "an extension plugin's exported symbol (#2330)",
+        ),
         (
             "macos_menu.rs",
             "DocxyMenuBar",

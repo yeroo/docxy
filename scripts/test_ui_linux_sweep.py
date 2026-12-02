@@ -94,6 +94,21 @@ class ScriptCases(unittest.TestCase):
         self.assertEqual(sweep.pdf_child({'DOCXY_PDF': '/elsewhere/docxy-pdf'}, suite, ''),
                          Path('/elsewhere/docxy-pdf'))
 
+    def test_std_is_staged_for_the_suite_and_for_docxy_pdf(self):
+        suite = Path('/build/suite/target/release/suite')
+        beside = Path('/build/suite/target/release/docxy-pdf')
+        folder = Path('/build/suite/target/release')
+        self.assertEqual(sweep.runtime_folders(suite, beside, False, False), [])
+        self.assertEqual(sweep.runtime_folders(suite, beside, True, False), [(folder, True)])
+        self.assertEqual(sweep.runtime_folders(suite, beside, False, True), [(folder, False)],
+                         'a terminal PDF script alone stages beside docxy-pdf, std alone')
+        self.assertEqual(sweep.runtime_folders(suite, beside, True, True), [(folder, True)])
+        elsewhere = Path('/elsewhere/docxy-pdf')
+        self.assertEqual(sweep.runtime_folders(suite, elsewhere, False, True),
+                         [(Path('/elsewhere'), False)])
+        self.assertEqual(sweep.runtime_folders(suite, elsewhere, True, True),
+                         [(folder, True), (Path('/elsewhere'), False)])
+
     def test_reads_the_terminal_editor_a_script_drives(self):
         self.assertEqual(sweep.script_editor('# note\n\nterminal docxy --vim\ntest t\n'), 'docxy')
         self.assertEqual(sweep.script_editor('terminal yppxy # the plan\n'), 'yppxy')

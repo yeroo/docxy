@@ -141,7 +141,9 @@ issue number to find its notes.
   besides Mail: their cards, accent, session rows (#2253), a tab refusing
   its close (#2260), an activation token handed over by another process
   through gpui_linux (#2325), extension settings sections, the Enabled
-  switch, held session rows and a plugin's settings drawn (#2328).
+  switch, held session rows and a plugin's settings drawn (#2328), the suite
+  library as a Rust dylib, extension plugins from `plugins/`, their build id,
+  `Registrar`, the export cap and its guard, building from `suite/` (#2330).
 - `docs/claude/ribbon.md`: before changing the ribbon: contributed group launchers
   (#1669), ribbon fit per ribbon (#1020, #1608, #1685, #1763), swatch galleries, their
   sections, More button and KeyTips (#1761, #1762, #1823). A new ribbon command also needs
@@ -335,25 +337,27 @@ What CI runs (`.github/workflows/ci.yml`):
   `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings`,
   `cargo clippy -p docxy --all-targets --features html-export -- -D warnings`,
   `cargo test --workspace --locked --features docxy/html-export`.
-- `suite/` is its own workspace, which `--workspace` does not reach:
-  `cargo fmt --all --check --manifest-path suite/Cargo.toml`,
-  `cargo clippy --manifest-path suite/Cargo.toml --all-targets --locked -- -D warnings`,
-  `cargo test --manifest-path suite/Cargo.toml --locked` (on Linux under `xvfb-run -a`).
+- `suite/` is its own workspace, which `--workspace` does not reach. Run cargo **from
+  `suite/`**: its `.cargo/config.toml` (`-C prefer-dynamic`, the suite library is a Rust
+  dylib, #2330) is read only there, never through `--manifest-path`:
+  `cargo fmt --all --check`, `cargo clippy --all-targets --locked -- -D warnings`,
+  `cargo test --locked` (on Linux under `xvfb-run -a`), then
+  `python3 scripts/check-dylib-exports.py suite/target/debug/libdocxy_suite.so`
+  (under 60,000 exports: Windows caps a DLL at 65,535, LNK1189).
 - The PDF viewers outside the suite (#2259), in `suite-linux`: terminal docxy against
   the real child, `DOCXY_PDF=$PWD/suite/target/debug/docxy-pdf cargo test -p docxy
   --locked -- --ignored pdf_view::`; the wasm engine, `cargo build --manifest-path
   suite/Cargo.toml -p pdfpages --lib --target wasm32-unknown-unknown --profile wasm
   --locked`, then `node offxy-vscode/media/pdf.test.mjs`.
 - The UI sweep runs every `uiharness/cases/*.uit` against release builds
-  (`cargo build --release --locked --manifest-path suite/Cargo.toml`, then
+  (`cargo build --release --locked` from `suite/`, then
   `cargo build --release --locked -p uiharness -p docxy -p xlsxy -p yppxy -p plugin_fixture`):
   `python3 scripts/ui-linux-sweep.py`. The scripts' unit tests:
   `python3 -m unittest discover -s scripts -p 'test_*.py' -v`.
 - `python3 scripts/check-claude-md.py`: this file's budget and the area-note index.
 - `suite/vendor/gpui_linux` is gpui_linux plus `suite/vendor/gpui_linux.patch` (#1966):
-  `python3 scripts/vendor-gpui-linux.py --check`, then `cargo test --manifest-path
-  suite/Cargo.toml --locked -p gpui_linux --lib -- wayland:: x11::clipboard:: activation::
-  x11::startup::`. A gpui bump re-vendors
+  `python3 scripts/vendor-gpui-linux.py --check`, then from `suite/` `cargo test
+  --locked -p gpui_linux --lib -- wayland:: x11::clipboard:: activation:: x11::startup::`. A gpui bump re-vendors
   (`--update`; `suite/vendor/README.md`).
 
 ## Cross-crate invariants
@@ -445,8 +449,7 @@ Restated from the area notes, which hold the detail:
   dialog its own entry (how a person opens it, its editable controls, samples,
   what OK shows); reusing another dialog's id is caught only by review and by
   `dialog-catalog-check` where a case opens it. Regenerate the cases with
-  `UPDATE_INPUTS_TYPING=1 cargo test --manifest-path suite/Cargo.toml
-  inputs_typing_case_is_current` and commit `uiharness/cases/inputs-typing-*.uit`;
+  `UPDATE_INPUTS_TYPING=1 cargo test inputs_typing_case_is_current` from `suite/` and commit `uiharness/cases/inputs-typing-*.uit`;
   never edit those by hand.
 - A pushed plain modal form opens with its first editable control focused
   (`Dialog::focus_on_open`, from `DialogStack::push` and a button's child

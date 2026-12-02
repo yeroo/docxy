@@ -29,6 +29,13 @@ pub const HARNESS_FLAG: &str = "--harness";
 /// script's `plugin` lines put there ([`install_plugins`]).
 pub const PLUGIN_DIR_ENV: &str = "YPPX_PLUGIN_DIR";
 
+/// The folder a harness instance of the suite reads its extension plugins
+/// from, in place of `<exe dir>/plugins` (#2330). Every launch sets it to the
+/// sandbox's own [`ext_plugins_dir`] and never passes the parent's on, so a
+/// sweep case loads exactly the plugins its `ext-plugin` lines name, and none
+/// from beside the suite it runs.
+pub const EXT_PLUGIN_DIR_ENV: &str = "DOCXY_EXT_PLUGIN_DIR";
+
 /// The binary's name on this platform.
 pub fn exe_name() -> &'static str {
     if cfg!(windows) { "suite.exe" } else { "suite" }
@@ -36,9 +43,9 @@ pub fn exe_name() -> &'static str {
 
 /// Where a built `suite` might be, given the repository roots to look under.
 ///
-/// Release first: the suite's dev profile leaves gpui at `opt-level = 1` and
-/// everything else unoptimized, and a harness that waits on frames is slow
-/// enough there to be worth avoiding when both exist. Pure, so the search order
+/// Release first: it is what ships, and the suite's dev profile (every crate
+/// at `opt-level = 2` since #2330, with debug assertions) is still slower to
+/// wait on frames with, so release is worth preferring when both exist. Pure, so the search order
 /// is a unit test rather than something you discover by not having a build.
 pub fn candidate_exes(roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -606,10 +613,12 @@ pub fn launch_on_desktop_with_env(
 }
 
 /// Whether the child keeps the parent's variable `name`: everything but the
-/// agwinterm variables ([`is_terminal_integration_var`]) and
-/// [`PLUGIN_DIR_ENV`], in any case.
+/// agwinterm variables ([`is_terminal_integration_var`]), [`PLUGIN_DIR_ENV`]
+/// and [`EXT_PLUGIN_DIR_ENV`], in any case.
 fn kept_from_parent(name: &std::ffi::OsStr) -> bool {
-    !is_terminal_integration_var(name) && !name.eq_ignore_ascii_case(PLUGIN_DIR_ENV)
+    !is_terminal_integration_var(name)
+        && !name.eq_ignore_ascii_case(PLUGIN_DIR_ENV)
+        && !name.eq_ignore_ascii_case(EXT_PLUGIN_DIR_ENV)
 }
 
 /// Whether `name` is one of the variables agwinterm sets in its panes
@@ -625,10 +634,11 @@ pub fn is_terminal_integration_var(name: &std::ffi::OsStr) -> bool {
 /// The environment the desktop launch hands the child, as a list
 /// [`environment_block`] can serialize: `parent` without the agwinterm
 /// variables ([`is_terminal_integration_var`]), without [`PLUGIN_DIR_ENV`]
-/// and without any existing
+/// or [`EXT_PLUGIN_DIR_ENV`] and without any existing
 /// `DOCXY_CONFIG_DIR` — Windows names are case-insensitive, so the override
 /// must replace whatever case the parent used, never add a second entry —
-/// plus one [`CONFIG_DIR_ENV`] pointing at `sandbox`. Hidden `=C:`-style
+/// plus one [`CONFIG_DIR_ENV`] pointing at `sandbox` and one
+/// [`EXT_PLUGIN_DIR_ENV`] pointing at its [`ext_plugins_dir`]. Hidden `=C:`-style
 /// entries pass through byte-faithfully, as the plain launch path keeps
 /// them.
 pub fn child_env(
@@ -643,6 +653,10 @@ pub fn child_env(
     env.push((
         OsString::from(CONFIG_DIR_ENV),
         sandbox.as_os_str().to_os_string(),
+    ));
+    env.push((
+        OsString::from(EXT_PLUGIN_DIR_ENV),
+        ext_plugins_dir(sandbox).into_os_string(),
     ));
     env
 }
@@ -780,6 +794,50 @@ pub fn install_plugins(sandbox: &Path, names: &[String], dir: &Path) -> Result<(
     Ok(())
 }
 
+/// The folder the suite started in `sandbox` loads its extension plugins
+/// from ([`EXT_PLUGIN_DIR_ENV`], #2330). It need not exist: no folder is no
+/// plugin.
+pub fn ext_plugins_dir(sandbox: &Path) -> PathBuf {
+    sandbox.join("ext-plugins")
+}
+
+/// The built extension plugin `name` (`docxy_ext_fixture`) beside the suite
+/// exe `suite`: cargo puts a workspace member's dylib in the same
+/// `target/<profile>/` as the exe (`libdocxy_ext_fixture.so`,
+/// `docxy_ext_fixture.dll`).
+pub fn find_ext_plugin(name: &str, suite: &Path) -> Result<PathBuf, String> {
+    let dir = suite.parent().unwrap_or(Path::new("."));
+    let built = dir.join(built_plugin_name(name));
+    if built.is_file() {
+        Ok(built)
+    } else {
+        Err(format!(
+            "no {name} extension plugin at {} — build it next to the suite \
+             (`cargo build --release` from suite/ builds the test fixture)",
+            built.display()
+        ))
+    }
+}
+
+/// Copy each extension plugin in `names` from beside the suite exe `suite`
+/// into the sandbox's [`ext_plugins_dir`], under its built name (the suite
+/// takes `docxy_ext_*` and, off Windows, `libdocxy_ext_*`). Done before the
+/// launch: the suite loads its plugins once, at start (#2330).
+pub fn install_ext_plugins(sandbox: &Path, names: &[String], suite: &Path) -> Result<(), String> {
+    if names.is_empty() {
+        return Ok(());
+    }
+    let into = ext_plugins_dir(sandbox);
+    std::fs::create_dir_all(&into).map_err(|e| format!("{}: {e}", into.display()))?;
+    for name in names {
+        let built = find_ext_plugin(name, suite)?;
+        let to = into.join(built_plugin_name(name));
+        std::fs::copy(&built, &to)
+            .map_err(|e| format!("{} -> {}: {e}", built.display(), to.display()))?;
+    }
+    Ok(())
+}
+
 /// The directory this harness runs from: the workspace's `target/<profile>/`,
 /// where the terminal editors and the fixture plugin are built beside it.
 pub fn harness_dir() -> Result<PathBuf, String> {
@@ -861,6 +919,8 @@ pub fn command(
     );
     cmd.arg(HARNESS_FLAG)
         .env(CONFIG_DIR_ENV, sandbox)
+        // Its extension plugins are the sandbox's only (#2330).
+        .env(EXT_PLUGIN_DIR_ENV, ext_plugins_dir(sandbox))
         // The sandbox is also the child's working directory, as a defensive
         // default: no save path falls back to `current_dir()` any more (a
         // never-saved document or workbook refuses in a harness), but anything
@@ -930,6 +990,7 @@ mod tests {
             "XAGWINTERM_Y",
             "AGWINTER",
             "yppx_plugin_dir",
+            "docxy_ext_plugin_dir",
         ]
         .map(|k| (OsString::from(k), OsString::from("v")));
         let cmd = command(Path::new("suite.exe"), Path::new("sandbox"), parent);
@@ -941,7 +1002,16 @@ mod tests {
             })
             .collect();
         env.sort();
-        assert_eq!(env, ["AGWINTER", CONFIG_DIR_ENV, "PATH", "XAGWINTERM_Y"]);
+        assert_eq!(
+            env,
+            [
+                "AGWINTER",
+                CONFIG_DIR_ENV,
+                EXT_PLUGIN_DIR_ENV,
+                "PATH",
+                "XAGWINTERM_Y"
+            ]
+        );
         assert_eq!(cmd.get_args().collect::<Vec<_>>(), [HARNESS_FLAG]);
     }
 
@@ -972,6 +1042,7 @@ mod tests {
             ("AGWINTERM_PIPE", "x"),
             ("docxy_config_dir", "stale"),
             ("YPPX_PLUGIN_DIR", "elsewhere"),
+            ("docxy_ext_plugin_dir", "elsewhere"),
             ("=C:", r"C:\w"),
             ("PATH", "p"),
         ]
@@ -982,7 +1053,10 @@ mod tests {
             .map(|(k, _)| k.to_string_lossy().to_ascii_uppercase())
             .collect();
         names.sort();
-        assert_eq!(names, ["=C:", "DOCXY_CONFIG_DIR", "PATH"]);
+        assert_eq!(
+            names,
+            ["=C:", "DOCXY_CONFIG_DIR", "DOCXY_EXT_PLUGIN_DIR", "PATH"]
+        );
         let config_dirs = env
             .iter()
             .filter(|(k, _)| k.eq_ignore_ascii_case(CONFIG_DIR_ENV))

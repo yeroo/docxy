@@ -10,7 +10,7 @@
 //! Regenerate with:
 //!
 //! ```text
-//! UPDATE_RIBBON_SNAPSHOT=1 cargo test --manifest-path suite/Cargo.toml ribbon_export
+//! UPDATE_RIBBON_SNAPSHOT=1 cargo test ribbon_export (from suite/)
 //! ```
 //!
 //! Commands carry their `act` (the `Act` variant name): the page maps acts,
@@ -30,8 +30,7 @@ use crate::{Act, Control};
 const SNAPSHOT: &str = "../../htmlbundle/web/ribbon-docx.json";
 
 /// How to regenerate the snapshot (also written into it).
-const REGENERATE: &str =
-    "UPDATE_RIBBON_SNAPSHOT=1 cargo test --manifest-path suite/Cargo.toml ribbon_export";
+const REGENERATE: &str = "UPDATE_RIBBON_SNAPSHOT=1 cargo test ribbon_export (from suite/)";
 
 struct Export {
     icons: BTreeMap<String, String>,

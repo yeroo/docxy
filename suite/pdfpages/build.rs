@@ -12,4 +12,11 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32") {
         println!("cargo:rustc-link-arg-cdylib=--max-memory={WASM_MAX_MEMORY}");
     }
+    // Built from suite/, docxy-pdf links the toolchain's shared std (the
+    // workspace's `-C prefer-dynamic`, #2330): it finds it beside itself, where
+    // `scripts/stage-suite-runtime.py` puts it for the UI sweep. The copy that
+    // ships is built from the repository root and links std statically.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN");
+    }
 }

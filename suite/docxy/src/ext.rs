@@ -799,6 +799,185 @@ pub struct Extensions {
     pub control: Vec<ControlNamespace>,
 }
 
+/// What an extension plugin (#2330) registers: a Rust library in the suite's
+/// `plugins/` folder, opened at start, that calls [`export_plugin!`] with a
+/// `fn(&mut Registrar)`. It takes what [`Extensions`] takes, and the suite
+/// adds it after what `main` passed: a Mail (only when neither `main` nor an
+/// earlier plugin gave one: a second is left out, said on stderr and in the
+/// crash log), further tab kinds and control namespaces (a repeated id or
+/// name is left out, the line naming the plugin's file).
+///
+/// [`export_plugin!`]: crate::export_plugin
+#[derive(Default)]
+pub struct Registrar {
+    pub(crate) mail: Option<Factory>,
+    pub(crate) mail_settings: Option<SettingsSection>,
+    pub(crate) kinds: Vec<ExtKind>,
+    pub(crate) control: Vec<ControlNamespace>,
+}
+
+impl Registrar {
+    /// Draws Mail tabs, as [`Extensions::mail`]; a second call replaces the
+    /// first.
+    pub fn mail(&mut self, factory: Factory) {
+        self.mail = Some(factory);
+    }
+    /// Mail's settings section, as [`Extensions::mail_settings`]; read only
+    /// with [`Self::mail`].
+    pub fn mail_settings(&mut self, section: SettingsSection) {
+        self.mail_settings = Some(section);
+    }
+    /// A further tab kind, as [`Extensions::kinds`] takes it; its
+    /// [`ExtKind::settings`] is its settings section.
+    pub fn kind(&mut self, kind: ExtKind) {
+        self.kinds.push(kind);
+    }
+    /// Control verbs and MCP tools, as [`Extensions::control`] takes them.
+    pub fn control(&mut self, namespace: ControlNamespace) {
+        self.control.push(namespace);
+    }
+}
+
+/// What a plugin's build id is made of (#2330): the suite package's version
+/// and the rustc that built it, the docxy commit, and whether its tree had
+/// changes. Two builds whose crates hash alike (same features, dependencies
+/// and toolchain) but whose source differs have different commits; a
+/// difference in the crate hashes already fails when the library is opened,
+/// as every symbol name carries them. A tree with changes keeps its commit,
+/// so two such development builds compare equal.
+///
+/// A `const`, evaluated where it is named: [`export_plugin!`] names
+/// [`BUILD_ID_BYTES`], made of these, in the plugin, so the plugin holds the
+/// id as it was when it was compiled, and the suite compares it with its own.
+///
+/// [`export_plugin!`]: crate::export_plugin
+pub const BUILD_ID_PARTS: [&str; 3] = [
+    env!("DOCXY_EXT_BUILD_BASE"),
+    buildinfo::COMMIT,
+    if buildinfo::DIRTY { "dirty" } else { "clean" },
+];
+
+/// What comes before the build id in a plugin's file (#2330). The loader
+/// looks for it, the id and a NUL in the file's bytes before it opens the
+/// file, so a plugin built for another suite never runs its initialisers.
+pub const BUILD_ID_MARKER: &[u8] = b"docxy-ext-build-id:";
+
+const BUILD_ID_SEP: &str = "; ";
+
+/// The length of [`BUILD_ID_BYTES`]: the marker, the parts joined with
+/// `"; "`, a NUL.
+pub const BUILD_ID_BYTES_LEN: usize = BUILD_ID_MARKER.len()
+    + BUILD_ID_PARTS[0].len()
+    + BUILD_ID_PARTS[1].len()
+    + BUILD_ID_PARTS[2].len()
+    + 2 * BUILD_ID_SEP.len()
+    + 1;
+
+/// The build id as one run of bytes (#2330): [`BUILD_ID_MARKER`], the
+/// [`BUILD_ID_PARTS`] joined with `"; "`, a NUL. [`export_plugin!`] keeps it
+/// in the plugin as a `#[used]` static, where the loader finds it in the
+/// file.
+///
+/// [`export_plugin!`]: crate::export_plugin
+pub const BUILD_ID_BYTES: [u8; BUILD_ID_BYTES_LEN] = build_id_bytes();
+
+const fn build_id_bytes() -> [u8; BUILD_ID_BYTES_LEN] {
+    const fn put(out: &mut [u8; BUILD_ID_BYTES_LEN], at: usize, bytes: &[u8]) -> usize {
+        let mut i = 0;
+        while i < bytes.len() {
+            out[at + i] = bytes[i];
+            i += 1;
+        }
+        at + bytes.len()
+    }
+    let mut out = [0u8; BUILD_ID_BYTES_LEN];
+    let mut at = put(&mut out, 0, BUILD_ID_MARKER);
+    let mut i = 0;
+    while i < BUILD_ID_PARTS.len() {
+        if i > 0 {
+            at = put(&mut out, at, BUILD_ID_SEP.as_bytes());
+        }
+        at = put(&mut out, at, BUILD_ID_PARTS[i].as_bytes());
+        i += 1;
+    }
+    // The last byte stays 0: the NUL.
+    assert!(at == BUILD_ID_BYTES_LEN - 1);
+    out
+}
+
+/// A plugin's run (#2330): [`BUILD_ID_BYTES`] (marker, id, NUL), then the
+/// plugin's package name and a NUL, `N` being [`BUILD_ID_BYTES_LEN`] +
+/// `package.len()` + 1. [`export_plugin!`] keeps it as a `#[used]` static
+/// with the plugin's own `CARGO_PKG_NAME`: the loader refuses a second file
+/// of one package before it opens it.
+///
+/// [`export_plugin!`]: crate::export_plugin
+pub const fn plugin_run<const N: usize>(package: &str) -> [u8; N] {
+    let name = package.as_bytes();
+    assert!(N == BUILD_ID_BYTES_LEN + name.len() + 1);
+    let mut out = [0u8; N];
+    let mut i = 0;
+    while i < BUILD_ID_BYTES_LEN {
+        out[i] = BUILD_ID_BYTES[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < name.len() {
+        out[BUILD_ID_BYTES_LEN + j] = name[j];
+        j += 1;
+    }
+    // The last byte stays 0: the NUL.
+    out
+}
+
+/// The id inside a [`BUILD_ID_BYTES`] or [`plugin_run`] run: past the
+/// marker, before its NUL.
+pub fn build_id_in(run: &[u8]) -> &[u8] {
+    &run[BUILD_ID_MARKER.len()..BUILD_ID_BYTES_LEN - 1]
+}
+
+/// This suite's build id (#2330), which a plugin's must equal.
+pub fn build_id() -> &'static str {
+    static OWN: [u8; BUILD_ID_BYTES_LEN] = BUILD_ID_BYTES;
+    std::str::from_utf8(build_id_in(&OWN)).expect("the build id's parts are str")
+}
+
+/// Exports an extension plugin's entry points (#2330): the build id it was
+/// made against and its register function, `fn(&mut ext::Registrar)`. A
+/// plugin crate is a Rust `dylib` that depends on `docxy-suite` (and gpui,
+/// with no features of its own) and says `docxy_suite::export_plugin!(register);`
+/// once.
+#[macro_export]
+macro_rules! export_plugin {
+    ($register:path) => {
+        /// The build this plugin was made against: a pointer to its bytes,
+        /// their length through `len`. The `BUILD_ID_BYTES` this crate was
+        /// compiled with, followed by its package name, kept as one run in
+        /// the library's file, where the loader looks for both before it
+        /// opens the file.
+        ///
+        /// # Safety
+        /// `len` points to a writable `usize`.
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn docxy_ext_build_id_v1(len: *mut usize) -> *const u8 {
+            const PACKAGE: &str = ::core::env!("CARGO_PKG_NAME");
+            #[used]
+            static RUN: [u8; $crate::ext::BUILD_ID_BYTES_LEN + PACKAGE.len() + 1] =
+                $crate::ext::plugin_run(PACKAGE);
+            let id = $crate::ext::build_id_in(&RUN);
+            // SAFETY: the caller passes a writable `usize`.
+            unsafe { *len = id.len() };
+            id.as_ptr()
+        }
+
+        /// Registers this plugin's extensions.
+        #[unsafe(no_mangle)]
+        pub fn docxy_ext_register_v1(registrar: &mut $crate::ext::Registrar) {
+            $register(registrar)
+        }
+    };
+}
+
 /// The suite's theme as a tab of the registered kind `kind_id` is told it
 /// (#2253): [`suite_theme`] with that kind's accent. An id no kind of this
 /// build has gives [`suite_theme`].
@@ -813,6 +992,9 @@ pub(crate) struct Installed {
     pub(crate) mail_settings: Option<crate::ext_settings::Section>,
     pub(crate) kinds: Vec<crate::ext_kinds::Registered>,
     pub(crate) control: Vec<ControlNamespace>,
+    /// What [`install`] left out of the extension plugins' registrations
+    /// (#2330): the plugin's file name and the line said for it.
+    pub(crate) plugin_left_out: Vec<(String, String)>,
 }
 
 impl Global for Installed {}
@@ -820,11 +1002,36 @@ impl Global for Installed {}
 /// Installs `extensions` in this App (a gpui global, so each App, a test's
 /// among them, has its own); what it left out (a tab
 /// kind with a bad or repeated id, a control namespace that is not
-/// valid, #2327) comes back, one line each, for `run` to say.
-pub(crate) fn install(cx: &mut App, extensions: Extensions) -> Vec<String> {
-    let (kinds, mut errors) = crate::ext_kinds::validate(extensions.kinds);
-    let (control, control_errors) = crate::control_tools::validate_namespaces(extensions.control);
+/// valid, #2327) comes back, one line each, for `run` to say. `origins`
+/// names the extension plugin (#2330) each kind and namespace came from, by
+/// position; past its end, or `None`, is `main`'s.
+pub(crate) fn install(
+    cx: &mut App,
+    extensions: Extensions,
+    origins: &crate::ext_plugins::Origins,
+) -> Vec<String> {
+    let from = |list: &[Option<String>], i: usize| list.get(i).cloned().flatten();
+    let kinds = extensions
+        .kinds
+        .into_iter()
+        .enumerate()
+        .map(|(i, k)| (from(&origins.kinds, i), k))
+        .collect();
+    let (kinds, mut errors) = crate::ext_kinds::validate_from(kinds);
+    let control = extensions
+        .control
+        .into_iter()
+        .enumerate()
+        .map(|(i, n)| (from(&origins.control, i), n))
+        .collect();
+    let (control, control_errors) = crate::control_tools::validate_namespaces_from(control);
     errors.extend(control_errors);
+    // A plugin's left out, kept for app-info's `extensions` too (#2330).
+    let plugin_left_out = errors
+        .iter()
+        .filter_map(|(origin, e)| origin.clone().map(|f| (f, e.clone())))
+        .collect();
+    let errors = errors.into_iter().map(|(_, e)| e).collect();
     let mail_settings = extensions
         .mail
         .as_ref()
@@ -835,8 +1042,16 @@ pub(crate) fn install(cx: &mut App, extensions: Extensions) -> Vec<String> {
         mail_settings,
         kinds,
         control,
+        plugin_left_out,
     });
     errors
+}
+
+/// What this App left out of the extension plugins' registrations (#2330):
+/// each line with the plugin's file name.
+pub(crate) fn plugin_left_out(cx: &App) -> &[(String, String)] {
+    cx.try_global::<Installed>()
+        .map_or(&[], |i| i.plugin_left_out.as_slice())
 }
 
 /// The control namespaces this App installed (#2327).
