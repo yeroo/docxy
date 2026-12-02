@@ -35,14 +35,29 @@ import time
 REPO = Path(__file__).resolve().parent.parent
 
 
-def stage_suite_runtime(suite):
-    """Put the toolchain's shared std beside `suite` (#2330), through
-    scripts/stage-suite-runtime.py; returns the files staged."""
+def stage_suite_runtime(folder, with_suite_lib=True):
+    """Put the toolchain's shared std in `folder` (#2330), through
+    scripts/stage-suite-runtime.py; returns the files staged. With
+    `with_suite_lib`, the suite library must be there already."""
     spec = importlib.util.spec_from_file_location(
         'stage_suite_runtime', REPO / 'scripts' / 'stage-suite-runtime.py')
     stage = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(stage)
-    return stage.stage(suite.parent, stage.std_dirs())
+    return stage.stage(folder, stage.std_dirs(), with_suite_lib=with_suite_lib)
+
+
+def runtime_folders(suite, child, runs_suite, opens_a_pdf):
+    """Where the sweep stages std before it runs (#2330), each with whether
+    the suite library must be there: beside the `suite` exe when a suite
+    script runs; beside docxy-pdf (`child`, built by the suite's workspace,
+    std linked dynamically) when a terminal docxy script opens a PDF, which
+    is the same folder unless `DOCXY_PDF` names another."""
+    out = []
+    if runs_suite or (opens_a_pdf and child.parent == suite.parent):
+        out.append((suite.parent, True))
+    if opens_a_pdf and child.parent != suite.parent:
+        out.append((child.parent, False))
+    return out
 CASES = REPO / 'uiharness' / 'cases'
 EXPECTED = CASES / 'expected-failures.txt'
 EXPECTED_WINDOWS = CASES / 'expected-failures-windows.txt'
@@ -557,8 +572,9 @@ def main(argv=None):
     for exe, build in needed:
         if not exe.is_file():
             parser.error(f'{exe} is missing; build it with: {build}')
-    if None in editors:
-        for staged in stage_suite_runtime(suite):
+    pdf = any(opens_pdf(texts[p]) for p in here)
+    for folder, with_suite_lib in runtime_folders(suite, child, None in editors, pdf):
+        for staged in stage_suite_runtime(folder, with_suite_lib):
             print(f'runtime: {staged}')
 
     stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M%S')

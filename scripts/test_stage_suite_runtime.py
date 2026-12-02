@@ -60,6 +60,11 @@ class StageTest(unittest.TestCase):
             ssr.stage(self.target, [self.libdir], "linux")
         self.assertIn("libdocxy_suite.so is missing", str(e.exception))
 
+    def test_std_alone_for_a_folder_without_the_suite_library(self):
+        (self.libdir / "libstd-abc.so").write_bytes(b"std")
+        staged = ssr.stage(self.target, [self.libdir], "linux", with_suite_lib=False)
+        self.assertEqual([p.name for p in staged], ["libstd-abc.so"])
+
     def test_refuses_no_std_or_two(self):
         (self.target / "libdocxy_suite.so").write_bytes(b"suite")
         with self.assertRaises(SystemExit) as e:

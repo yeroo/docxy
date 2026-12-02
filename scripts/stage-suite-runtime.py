@@ -72,13 +72,14 @@ def std_dirs():
     return [d for d in dirs if d.is_dir()]
 
 
-def stage(folder, dirs, platform=sys.platform):
+def stage(folder, dirs, platform=sys.platform, with_suite_lib=True):
     """Copy the one shared std found in `dirs` into `folder`, where the
-    suite's library must already be. Returns the files staged; raises
-    SystemExit with the reason when it cannot."""
+    suite's library must already be unless `with_suite_lib` is false (a
+    docxy-pdf of its own folder needs std alone). Returns the files staged;
+    raises SystemExit with the reason when it cannot."""
     folder = Path(folder)
     suite_lib = folder / suite_lib_name(platform)
-    if not suite_lib.is_file():
+    if with_suite_lib and not suite_lib.is_file():
         raise SystemExit(
             f"stage-suite-runtime: {suite_lib} is missing; build the suite from suite/ "
             "(cargo reads suite/.cargo/config.toml only there)"
@@ -93,7 +94,7 @@ def stage(folder, dirs, platform=sys.platform):
     std = found[0]
     to = folder / std.name
     shutil.copy2(std, to)
-    return [suite_lib, to]
+    return [suite_lib, to] if with_suite_lib else [to]
 
 
 def main(argv=None):
