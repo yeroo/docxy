@@ -1,0 +1,13 @@
+# The suite's library is a Rust dylib its extension plugins link against
+# (#2330), so std must be linked dynamically by everything that links: a Rust
+# dylib built without `prefer-dynamic` carries its own std, and then neither
+# the `suite` exe nor a plugin can link. Cargo has no per-package rustflags,
+# so this reaches every exe and cdylib of this workspace (`docxy-pdf` too):
+# each needs `libstd-<hash>.so` / `std-<hash>.dll` from the toolchain beside
+# it, or on the loader path, when started outside cargo.
+#
+# Read only when cargo runs from `suite/` (cargo takes `.cargo/config.toml`
+# from the working directory, not from `--manifest-path`). Not on wasm32:
+# `pdfpages.wasm` stays one static module.
+[target.'cfg(not(target_arch = "wasm32"))']
+rustflags = ["-C", "prefer-dynamic"]

@@ -799,6 +799,61 @@ pub struct Extensions {
     pub control: Vec<ControlNamespace>,
 }
 
+/// What an extension plugin (#2330) registers: a Rust library in the suite's
+/// `plugins/` folder, opened at start, that calls [`export_plugin!`] with a
+/// `fn(&mut Registrar)`. Feasibility stage: tab kinds (with their settings
+/// sections) only.
+///
+/// [`export_plugin!`]: crate::export_plugin
+#[derive(Default)]
+pub struct Registrar {
+    pub(crate) kinds: Vec<ExtKind>,
+}
+
+impl Registrar {
+    /// A further tab kind, as [`Extensions::kinds`] takes it; its
+    /// [`ExtKind::settings`] is its settings section.
+    pub fn kind(&mut self, kind: ExtKind) {
+        self.kinds.push(kind);
+    }
+}
+
+/// The build a plugin must have been made against to be loaded (#2330):
+/// [`export_plugin!`] compiles this string into the plugin, and the suite
+/// compares it with its own before calling the plugin.
+///
+/// [`export_plugin!`]: crate::export_plugin
+pub const PLUGIN_BUILD_ID: &str = env!("DOCXY_EXT_BUILD_ID");
+
+/// Exports an extension plugin's entry points (#2330): the build id it was
+/// made against and its register function, `fn(&mut ext::Registrar)`. A
+/// plugin crate is a Rust `dylib` that depends on `docxy-suite` (and gpui,
+/// with no features of its own) and says `docxy_suite::export_plugin!(register);`
+/// once.
+#[macro_export]
+macro_rules! export_plugin {
+    ($register:path) => {
+        /// The build this plugin was made against: a pointer to its bytes,
+        /// their length through `len`.
+        ///
+        /// # Safety
+        /// `len` points to a writable `usize`.
+        #[unsafe(no_mangle)]
+        pub unsafe extern "C" fn docxy_ext_build_id_v1(len: *mut usize) -> *const u8 {
+            let id: &'static str = $crate::ext::PLUGIN_BUILD_ID;
+            // SAFETY: the caller passes a writable `usize`.
+            unsafe { *len = id.len() };
+            id.as_ptr()
+        }
+
+        /// Registers this plugin's extensions.
+        #[unsafe(no_mangle)]
+        pub fn docxy_ext_register_v1(registrar: &mut $crate::ext::Registrar) {
+            $register(registrar)
+        }
+    };
+}
+
 /// The suite's theme as a tab of the registered kind `kind_id` is told it
 /// (#2253): [`suite_theme`] with that kind's accent. An id no kind of this
 /// build has gives [`suite_theme`].

@@ -621,6 +621,26 @@ pub(crate) mod tests {
         ),
         ("sheet_ribbon.rs", "about-docxy", "the About command's id"),
         (
+            "ext_plugins.rs",
+            "docxy_ext_",
+            "an extension plugin's file-name prefix (#2330)",
+        ),
+        (
+            "ext_plugins.rs",
+            "libdocxy_ext_",
+            "an extension plugin's file-name prefix as cargo names it (#2330)",
+        ),
+        (
+            "ext_plugins.rs",
+            "docxy_ext_build_id_v1",
+            "an extension plugin's exported symbol (#2330)",
+        ),
+        (
+            "ext_plugins.rs",
+            "docxy_ext_register_v1",
+            "an extension plugin's exported symbol (#2330)",
+        ),
+        (
             "macos_menu.rs",
             "DocxyMenuBar",
             "the menu bar's key context",

@@ -18,6 +18,7 @@ fn main() {
     }
 
     delay_load_print_dlls();
+    plugin_runtime();
 
     #[cfg(windows)]
     {
@@ -35,6 +36,32 @@ fn main() {
         {
             println!("cargo:warning=failed to embed the app icon: {e:?}");
         }
+    }
+}
+
+/// The suite as the runtime its extension plugins link against (#2330).
+///
+/// `DOCXY_EXT_BUILD_ID`: what a plugin must have been built against to be
+/// loaded, compiled into the plugin through `ext::export_plugin!`. Stage A
+/// of #2330: the package version and the rustc that built it, enough to show
+/// the check; the real id (the docxy and gpui revs) is Stage B's.
+///
+/// On Linux the `suite` exe finds `libdocxy_suite.so` beside itself
+/// (`$ORIGIN`), as cargo leaves it in `target/<profile>/` and an installer
+/// puts it next to the exe; libstd comes from the loader path.
+fn plugin_runtime() {
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let version = std::process::Command::new(rustc)
+        .arg("-V")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .map(|v| v.trim().to_string())
+        .unwrap_or_else(|| "rustc unknown".to_string());
+    let pkg = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
+    println!("cargo:rustc-env=DOCXY_EXT_BUILD_ID=docxy-suite {pkg}; {version}");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN");
     }
 }
 

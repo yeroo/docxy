@@ -65,6 +65,7 @@ mod doc_view;
 pub mod ext;
 mod ext_fixture;
 mod ext_kinds;
+mod ext_plugins;
 mod ext_ribbon;
 mod ext_settings;
 mod field_edit;
@@ -55558,6 +55559,32 @@ pub fn run(extensions: ext::Extensions) {
         let msg = format!("docxy: plugin settings: {error}");
         eprintln!("{msg}");
         crashlog::startup(&config_root(), &msg);
+    }
+    // Extension plugins from `plugins/` beside the exe (#2330), after the
+    // harness gate and the crash log, before the App: a library's
+    // initialisers (gpui's `actions!` among them) run when it is opened, and
+    // the App reads what they registered when it starts. Their kinds come
+    // after the ones `main` passed.
+    if let Some(dir) = ext_plugins::folder(want_harness) {
+        let found = ext_plugins::load_dir(&dir, ext::PLUGIN_BUILD_ID);
+        for error in &found.errors {
+            let msg = format!("docxy: {error}");
+            eprintln!("{msg}");
+            crashlog::startup(&config_root(), &msg);
+        }
+        for line in &found.loaded {
+            eprintln!("docxy: {line}");
+        }
+        if !found.loaded.is_empty() || !found.errors.is_empty() {
+            eprintln!(
+                "docxy: extension plugins: {} in {:.2} ms",
+                dir.display(),
+                found.elapsed.as_secs_f64() * 1000.0
+            );
+        }
+        if let Some(extensions) = extensions.as_mut() {
+            extensions.kinds.extend(found.kinds);
+        }
     }
     let (mail, other_kinds) = extensions
         .as_ref()

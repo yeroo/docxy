@@ -19,6 +19,12 @@ autobins = false
 [lib]
 name = "docxy_suite"
 path = "src/main.rs"
+# A Rust dylib (#2330): the suite exe and every extension plugin it loads
+# from `plugins/` share this one copy of the suite, gpui and their globals.
+# Needs `-C prefer-dynamic` (`suite/.cargo/config.toml`), so std is shared
+# too. Not also `rlib`: an exe would then link the rlib and a plugin would
+# bring a second suite.
+crate-type = ["dylib"]
 
 [[bin]]
 name = "suite"
@@ -38,6 +44,9 @@ gpui.workspace = true
 gpui_platform.workspace = true
 gpui-component.workspace = true
 gpui-component-assets.workspace = true
+# Extension plugins opened from `plugins/` (#2330, ext_plugins.rs). In the
+# lock through projcore.
+libloading = "0.8"
 docxcore = { path = "../../docxcore" }
 # Editable HTML (*.docx.html): open and re-save bundles always; make new ones
 # with the `html-export` feature (embeds the docxwasm engine, see build.rs).
