@@ -1269,3 +1269,142 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
     tests): a stand-in window manager takes the root's redirect and property
     events.
   - The Wayland paths have no automated test (no compositor in CI).
+
+## Extension plugins: the suite as a Rust dylib (#2330)
+
+- **The library.** `docxy-suite`'s lib (`docxy_suite`) is `crate-type =
+  ["dylib"]`. The `suite` exe and every extension plugin link it
+  dynamically, so they share one gpui, one App, its globals and every
+  `TypeId`. A dylib needs `-C prefer-dynamic` workspace-wide, which
+  `suite/.cargo/config.toml` sets. **cargo reads that file only when it
+  runs in `suite/`**, never through `--manifest-path`: every suite build
+  (CI, `release.yml`, CLAUDE.md, the harness docs) runs from there. A root
+  run of the suite workspace links std statically. That is how the one-file
+  `docxy-pdf` ships (`--target-dir suite/target/standalone`, Linux `ldd`
+  checks it has no libstd). It is also why a root build of the suite exe fails to link.
+- **The runtime.** The exe needs the suite library (cargo leaves it in
+  `target/<profile>/`) and the toolchain's shared std beside it.
+  - `scripts/stage-suite-runtime.py <target/profile>` copies std there.
+    The Linux tarball, the Windows installer (`suite.iss`: `docxy_suite.dll`,
+    its pdb, `std-*.dll`) and the macOS app (`Contents/Frameworks`,
+    `make-dmg.sh`) ship both, and the UI sweep stages std before it starts
+    `target/release/suite`.
+  - The exe finds both beside itself:
+    - Linux: `$ORIGIN`;
+    - macOS: `@executable_path` and `@executable_path/../Frameworks`, both
+      from `build.rs` (untested here; the macOS jobs are the check);
+    - Windows: the exe's folder first.
+  - `docxy-pdf` built from `suite/` gets `$ORIGIN` too (`pdfpages/build.rs`).
+  - Under `cargo run`/`cargo test` the sysroot's lib folder is on the loader
+    path, so tests need no staging.
+- **The export cap.** A Windows DLL exports at most 65,535 symbols
+  (LNK1189). At opt-level 0, 1, `s` and `z` rustc shares generic
+  instantiations (`share-generics`): each crate exports its instantiations
+  of upstream generics, and the dylib re-exports them all.
+  - The measured counts:
+
+    | build | exports |
+    |---|---|
+    | old dev profile | 535,485 |
+    | dev, every crate at opt-level 2 | 52,691 |
+    | the suite crate alone at 0 | 94,563 |
+    | release | 50,817 |
+
+  - So `[profile.dev]` and `[profile.dev.package."*"]` are at 2 in
+    `suite/Cargo.toml`, which covers gpui and the PDF renderer. A crate gets
+    an entry of its own only to go higher, because a named entry at 0 or 1
+    would share again.
+  - `[profile.test]` cannot stay at 0 for the unit-test harness alone:
+    `cargo test` builds the dylib with the test profile too.
+  - `scripts/check-dylib-exports.py <lib> [--max 60000]` counts the defined
+    dynamic symbols and fails above the max, on:
+    - the debug library in `suite-linux`;
+    - the release one in `ui-sweep-linux`;
+    - `release.yml`'s Linux package.
+  - Linux is the proxy for Windows: release is 50,817 here and 51,448 on
+    Windows.
+  - A clean dev build takes about three times as long as before; a
+    one-line rebuild of the suite crate takes about the same.
+- **A plugin.** A plugin is a `dylib` crate in the suite's workspace that
+  depends on `docxy-suite` (and on gpui with no features of its own) and
+  says `docxy_suite::export_plugin!(register)`.
+  - The macro exports `docxy_ext_build_id_v1` (C ABI) and
+    `docxy_ext_register_v1(&mut ext::Registrar)`.
+  - `Registrar` takes what `Extensions` takes:
+    - `mail` and `mail_settings`;
+    - `kind` (with its `settings`);
+    - `control`.
+  - `suite/ext_fixture_plugin` is the fixture: kind `plugin-fixture` with a
+    settings section, and namespace `pluginfixture`, whose `read` on its tab
+    answers the line it draws and its render count.
+- **The folder and the names.** Plugins are read from `<exe dir>/plugins/`,
+  or in a harness instance from `$DOCXY_EXT_PLUGIN_DIR`, a harness-only
+  variable.
+  - A plugin's file is `docxy_ext_*`, or off Windows `libdocxy_ext_*`
+    (cargo's own name), with the platform's library extension.
+  - Plugins load in file-name order, are never unloaded, and on Unix are
+    opened `RTLD_NOW | RTLD_LOCAL`.
+  - `ext_plugins.rs` is the loader. It is a `#[doc(hidden)] pub mod`, for
+    the fixture package's tests only.
+- **The build id.** `ext::BUILD_ID_PARTS` is made of:
+  - the package version and `rustc -V` (`DOCXY_EXT_BUILD_BASE` from
+    `build.rs`);
+  - `buildinfo::COMMIT`;
+  - `buildinfo::DIRTY`.
+
+  It is a `const`, so `export_plugin!` names it in the plugin and the plugin
+  holds its own parts. Both sides format the parts with
+  `ext::build_id_of`, and the host compares the result with
+  `ext::build_id()`.
+  - **What it catches:** the same crate hashes with different source (the
+    suite at commit Y, a plugin built against X). A difference in features,
+    dependencies (a gpui bump) or toolchain changes the crate hashes every
+    v0 symbol carries, so such a plugin already fails at `dlopen`
+    (`undefined symbol`), before its id is read. A TypeId hash would see no
+    more: it comes from the crate hash and the path, not the layout.
+  - **What it misses:** a tree with changes keeps its commit, so two
+    development builds from different dirty states compare equal. A plugin
+    built against docxy as a git dependency outside a git work tree reads
+    `unknown` on both sides. Both are accepted.
+  - **The ctor caveat:** on Unix a library's initialisers (gpui's
+    `actions!` inventory, any `#[ctor]`) run at `dlopen`, before the id can
+    be read.
+- **Order in `run`.**
+  1. The child modes.
+  2. `--version`.
+  3. `want_harness`, computed early. The harness gate still runs later.
+  4. The loader. Lines go to stderr at once, since `--mcp` speaks on
+     stdout.
+  5. `mounted` from the merged namespaces, then `agent_mode`, so
+     `suite --mcp` and `install skill` see a plugin's namespaces.
+  6. `crashlog::install`, then the loader's refusals into crash.log.
+
+  `ext_plugins::merge` adds the plugins' registrations after `main`'s, and
+  `ext::install` validates them with their origins
+  (`ext_kinds::validate_from`, `control_tools::validate_namespaces_from`).
+- **The skips.** Each is one line naming the file; nothing aborts:
+  - a refused file: not a library, missing (a dangling link), no build id,
+    another build id (both ids said), no register function, or a register
+    that panicked (`catch_unwind`);
+  - a second Mail (when `main` or an earlier plugin has one);
+  - a repeated kind id or namespace (`... from plugin <file> ...`).
+- **app-info.** app-info's `extensions` has one entry per plugin file:
+  - loaded: `{file, kinds, sections, mail, namespaces, left_out}`, where
+    `left_out` is the lines for what `install` did not take of it;
+  - not loaded: `{file, reason}`.
+
+  The files are kept in a `OnceLock` set before the App, and the left-out
+  lines in `ext::Installed`.
+- **Tests:**
+  - `suite/ext_fixture_plugin/tests/load.rs` runs against the real fixture
+    dylib, which cargo builds before the package's integration tests,
+    beside the test exe in `deps/`. Cases: loaded, another build id, two
+    copies (two inodes, two loads; the fixture runs no initialisers of its
+    own), a dangling file.
+  - Unit tests: `ext_plugins` (names, missing folder, garbage file, merge
+    and a second Mail), `ext_kinds` and `control_tools_tests` (a plugin's
+    repeat named), `uiharness` (`ext-plugin` lines and the variable).
+  - UI cases: `ext-plugin.uit` (card, tab drawn by the plugin, section,
+    app-info) and `ext-plugin-none.uit` (none of it).
+- **Not done:** a register that panics has no test of its own: it needs a
+  second fixture crate, and only `catch_unwind` stands behind it.

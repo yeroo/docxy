@@ -141,7 +141,9 @@ issue number to find its notes.
   besides Mail: their cards, accent, session rows (#2253), a tab refusing
   its close (#2260), an activation token handed over by another process
   through gpui_linux (#2325), extension settings sections, the Enabled
-  switch, held session rows and a plugin's settings drawn (#2328).
+  switch, held session rows and a plugin's settings drawn (#2328), the suite
+  library as a Rust dylib, extension plugins from `plugins/`, their build id,
+  `Registrar`, the export cap and its guard, building from `suite/` (#2330).
 - `docs/claude/ribbon.md`: before changing the ribbon: contributed group launchers
   (#1669), ribbon fit per ribbon (#1020, #1608, #1685, #1763), swatch galleries, their
   sections, More button and KeyTips (#1761, #1762, #1823). A new ribbon command also needs
