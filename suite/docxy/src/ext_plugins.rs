@@ -235,8 +235,9 @@ pub fn is_plugin_file(name: &str) -> bool {
 
 /// Loads every plugin in `dir`, in file-name order: reads it, skips it when
 /// an earlier file has the same bytes, refuses it unless its bytes hold the
-/// build id `expected` (the suite's is [`ext::build_id`]), then opens it,
-/// compares its exported id and calls its register function. A missing
+/// build id `expected` (the suite's is [`ext::build_id`]) and when an
+/// earlier file of its package was opened, then opens it, compares its
+/// exported id and calls its register function. A missing
 /// folder is no plugin, not an error; a plugin name that is no file (a
 /// dangling link) is one, said as any other.
 pub fn load_dir(dir: &Path, expected: &str) -> Loaded {
@@ -303,14 +304,16 @@ pub fn load_dir(dir: &Path, expected: &str) -> Loaded {
 struct Seen {
     /// Each file read: name, path, length.
     files: Vec<(String, PathBuf, usize)>,
-    /// Each package passed on to be opened: package, file.
+    /// Each package of a library opened (its initialisers ran, whatever
+    /// came after): package, file.
     packages: Vec<(String, String)>,
 }
 
 /// The checks on a plugin file's bytes before it is opened, then
 /// [`load_one`]: the same bytes as an earlier file, the suite's build id,
-/// the package of an earlier file. `seen` gains this file once it is read,
-/// and its package once it is passed on to be opened.
+/// the package of an earlier file opened. `seen` gains this file once it is
+/// read, and its package once it is opened: a file that fails to open ran
+/// no initialisers, so another build of its package may still load.
 fn check_then_load(
     path: &Path,
     file: &str,
@@ -331,8 +334,9 @@ fn check_then_load(
     if let Some((_, earlier)) = seen.packages.iter().find(|(p, _)| *p == package) {
         return Err(format!("the same plugin ({package}) as {earlier}"));
     }
-    seen.packages.push((package, file.to_string()));
-    load_one(path, expected)
+    load_one(path, expected, || {
+        seen.packages.push((package, file.to_string()))
+    })
 }
 
 /// The longest id or package name [`check_file_id`] reads behind a marker
@@ -401,10 +405,11 @@ type RegisterFn = fn(&mut ext::Registrar);
 
 /// One library whose file passed [`check_file_id`]: opened and at once
 /// leaked, never closed (its initialisers may have put its code in the
-/// suite's lists, gpui's actions among them), its exported build id
-/// compared, its register function run inside `catch_unwind`.
-fn load_one(path: &Path, expected: &str) -> Result<ext::Registrar, String> {
+/// suite's lists, gpui's actions among them), `opened` called, its exported
+/// build id compared, its register function run inside `catch_unwind`.
+fn load_one(path: &Path, expected: &str, opened: impl FnOnce()) -> Result<ext::Registrar, String> {
     let lib: &'static libloading::Library = Box::leak(Box::new(open(path)?));
+    opened();
     // SAFETY: the symbol is `export_plugin!`'s, of this exact type; a
     // library without it is refused before anything else is called.
     let build_id = unsafe { lib.get::<BuildIdFn>(b"docxy_ext_build_id_v1") }

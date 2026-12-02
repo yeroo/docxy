@@ -53,8 +53,9 @@ fn load(dir: &Path, expected: &str) -> Loaded {
 }
 
 /// The fixture's bytes with one byte of its build id changed, in every run
-/// of it (debuginfo keeps a copy of the static's): the plugin as a build
-/// of another suite tree would be.
+/// of it (every plugin file holds the run twice, in `.rodata` and in the
+/// `.rustc` crate metadata, debug and release, stripped or not): the plugin
+/// as a build of another suite tree would be.
 fn stale_fixture() -> (Vec<u8>, String) {
     let mut bytes = std::fs::read(fixture()).unwrap();
     let mut run = ext::BUILD_ID_MARKER.to_vec();
@@ -230,6 +231,26 @@ fn another_build_of_the_same_plugin_is_refused_before_it_is_opened() {
     assert!(got.errors[0].contains(&why), "{}", got.errors[0]);
     assert_eq!(got.files[1].reason.as_deref(), Some(why.as_str()));
     assert_ne!(mapped(&second), Some(true));
+}
+
+#[test]
+fn a_file_that_fails_to_open_does_not_block_another_build_of_its_package() {
+    // Bytes that carry the suite's id and the fixture's package but are no
+    // library: the file passes the bytes check and fails at the open, having
+    // run no initialisers, so the fixture after it still loads.
+    let dir = folder("unopenable", &["docxy_ext_b"]);
+    const RUN: [u8; ext::BUILD_ID_BYTES_LEN + PACKAGE.len() + 1] = ext::plugin_run(PACKAGE);
+    let mut bytes = b"not a library ".to_vec();
+    bytes.extend_from_slice(&RUN);
+    std::fs::write(plugin(&dir, "docxy_ext_a"), bytes).unwrap();
+    let got = load(&dir, ext::build_id());
+    let origins: Vec<&str> = got.registered.iter().map(|(f, _)| f.as_str()).collect();
+    assert_eq!(origins, [format!("docxy_ext_b{DLL_SUFFIX}")]);
+    assert_eq!(got.errors.len(), 1, "{:?}", got.errors);
+    assert!(got.errors[0].contains("docxy_ext_a"), "{}", got.errors[0]);
+    // Refused by the open, not by the checks on its bytes.
+    let why = got.files[0].reason.as_deref().unwrap();
+    assert!(!why.contains("build id") && !why.contains("same"), "{why}");
 }
 
 #[test]

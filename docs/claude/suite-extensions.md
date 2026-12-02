@@ -1352,8 +1352,10 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
       `docxy_ext_x`, a renamed copy) is skipped as "the same library as
       <earlier>";
     - one whose bytes do not hold the suite's build id is refused (below);
-    - one whose package name (kept after the id) an earlier file already
-      had is refused as "the same plugin (<package>) as <earlier>": two
+    - one whose package name (kept after the id) an earlier file that was
+      opened already had is refused as "the same plugin (<package>) as
+      <earlier>" (an earlier file that failed to open ran no initialisers
+      and blocks nothing): two
       builds of one plugin (a rebuild, a stripped copy, an old
       `docxy_ext_x` beside a new `libdocxy_ext_x`) would submit its gpui
       actions twice, and gpui panics at App start on a repeated action
@@ -1383,8 +1385,9 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
     in the file's bytes, and the file passes when one marker is followed by
     the suite's id (`ext::build_id()`), a NUL, a package name and a NUL; it
     answers the package. With only other ids it is
-    refused, both ids said; with no marker it is no extension plugin. A
-    debug build holds the run twice (DWARF keeps a copy).
+    refused, both ids said; with no marker it is no extension plugin. Every
+    plugin file holds the run twice, in `.rodata` and in the `.rustc` crate
+    metadata, debug and release, stripped or not.
   - **After the open:** `docxy_ext_build_id_v1` answers the static's id,
     compared again. Only a file that holds the suite's id besides its own
     reaches this; `load.rs` makes one by appending the run.
@@ -1448,6 +1451,8 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
     - an identical copy skipped and never mapped;
     - another build of the same plugin (a copy a byte longer, still
       loadable) refused as the same plugin and never mapped;
+    - a file with the fixture's run that fails to open (no library)
+      blocking nothing: the fixture after it loads;
     - another plugin with the same kind (the package name's last letter
       changed in every run) loaded, its kind left out naming its file
       (`ext_plugins::kinds_left_out`: `merge`, then `validate_from`, as

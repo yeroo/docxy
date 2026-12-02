@@ -48,13 +48,13 @@ def stage_suite_runtime(folder, with_suite_lib=True):
 
 def runtime_folders(suite, child, runs_suite, opens_a_pdf):
     """Where the sweep stages std before it runs (#2330), each with whether
-    the suite library must be there: beside the `suite` exe when a suite
-    script runs; beside docxy-pdf (`child`, built by the suite's workspace,
+    the suite library must be there (only when a suite script runs): beside
+    the `suite` exe when a suite script runs; beside docxy-pdf (`child`, built by the suite's workspace,
     std linked dynamically) when a terminal docxy script opens a PDF, which
     is the same folder unless `DOCXY_PDF` names another."""
     out = []
     if runs_suite or (opens_a_pdf and child.parent == suite.parent):
-        out.append((suite.parent, True))
+        out.append((suite.parent, runs_suite))
     if opens_a_pdf and child.parent != suite.parent:
         out.append((child.parent, False))
     return out

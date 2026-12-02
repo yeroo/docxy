@@ -100,8 +100,8 @@ class ScriptCases(unittest.TestCase):
         folder = Path('/build/suite/target/release')
         self.assertEqual(sweep.runtime_folders(suite, beside, False, False), [])
         self.assertEqual(sweep.runtime_folders(suite, beside, True, False), [(folder, True)])
-        self.assertEqual(sweep.runtime_folders(suite, beside, False, True), [(folder, True)],
-                         'a terminal PDF script alone stages beside docxy-pdf')
+        self.assertEqual(sweep.runtime_folders(suite, beside, False, True), [(folder, False)],
+                         'a terminal PDF script alone stages beside docxy-pdf, std alone')
         self.assertEqual(sweep.runtime_folders(suite, beside, True, True), [(folder, True)])
         elsewhere = Path('/elsewhere/docxy-pdf')
         self.assertEqual(sweep.runtime_folders(suite, elsewhere, False, True),
