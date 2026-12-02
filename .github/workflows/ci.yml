@@ -182,14 +182,21 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: suite
+      # From suite/, as every suite build: cargo reads suite/.cargo/config.toml
+      # (`-C prefer-dynamic`, which the suite library as a Rust dylib needs,
+      # #2330) only from the directory it runs in, never through --manifest-path.
       - name: Format
-        run: cargo fmt --all --check --manifest-path suite/Cargo.toml
+        working-directory: suite
+        run: cargo fmt --all --check
       - name: Clippy
-        run: cargo clippy --manifest-path suite/Cargo.toml --all-targets --locked -- -D warnings
+        working-directory: suite
+        run: cargo clippy --all-targets --locked -- -D warnings
       # Includes ribbon_export: the checked-in ribbon snapshot the editable-HTML
-      # page draws must match the suite's live ribbon.
+      # page draws must match the suite's live ribbon. Its debug link is the one
+      # Windows caps at 65,535 exports (LNK1189, #2330).
       - name: Test
-        run: cargo test --manifest-path suite/Cargo.toml --locked
+        working-directory: suite
+        run: cargo test --locked
 
   suite-linux:
     name: desktop suite (linux)
@@ -217,10 +224,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends             pkg-config clang cmake             libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev             libx11-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev             libwayland-dev libvulkan-dev mesa-vulkan-drivers             libfontconfig-dev libfreetype-dev libasound2-dev libssl-dev libzstd-dev             xvfb openbox x11-utils
+      # From suite/ (#2330), as in the Windows job.
       - name: Clippy
-        run: cargo clippy --manifest-path suite/Cargo.toml --all-targets --locked -- -D warnings
+        working-directory: suite
+        run: cargo clippy --all-targets --locked -- -D warnings
       - name: Test
-        run: xvfb-run -a cargo test --manifest-path suite/Cargo.toml --locked
+        working-directory: suite
+        run: xvfb-run -a cargo test --locked
       # The suite library is a Rust dylib (#2330), and a Windows DLL exports at most
       # 65,535 symbols (LNK1189): Linux's count is the proxy, checked on the debug
       # library the Test step built (the one Windows' `cargo test` links).
@@ -229,7 +239,9 @@ jobs:
       # Terminal docxy's PDF viewer against the real child (#2259): the root
       # workspace's docxy and the suite workspace's docxy-pdf (built by the Test
       # step for pdfpages' tests) speak one protocol in two workspaces, and only
-      # these ignored tests run the two together.
+      # these ignored tests run the two together. That docxy-pdf links the
+      # toolchain's shared std (#2330), which this root `cargo test` puts on the
+      # child's library path.
       - name: Terminal docxy's PDF viewer with docxy-pdf
         run: |
           DOCXY_PDF="$GITHUB_WORKSPACE/suite/target/debug/docxy-pdf" cargo test -p docxy --locked -- --ignored pdf_view::
@@ -251,7 +263,7 @@ jobs:
       - name: Vendored gpui_linux
         run: |
           python3 scripts/vendor-gpui-linux.py --check
-          cargo test --manifest-path suite/Cargo.toml --locked -p gpui_linux --lib -- wayland:: x11::clipboard:: activation:: x11::startup::
+          cd suite && cargo test --locked -p gpui_linux --lib -- wayland:: x11::clipboard:: activation:: x11::startup::
       # window_close (#1226) closes the suite's window through X11 and drives the
       # debug suite the Test step left in suite/target/debug (docxy's integration
       # tests build the binary).
@@ -280,8 +292,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends             pkg-config clang cmake             libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev             libx11-dev libx11-xcb-dev libxkbcommon-dev libxkbcommon-x11-dev             libwayland-dev libvulkan-dev mesa-vulkan-drivers             libfontconfig-dev libfreetype-dev libasound2-dev libssl-dev libzstd-dev             xvfb openbox x11-utils
+      # From suite/ (#2330). The sweep puts the toolchain's shared std beside the
+      # exe it starts straight from target/release (stage-suite-runtime.py).
       - name: Build release suite
-        run: cargo build --release --locked --manifest-path suite/Cargo.toml
+        working-directory: suite
+        run: cargo build --release --locked
       # The release library's export count, under the Windows DLL cap (#2330).
       - name: The suite library's export count (release)
         run: python3 scripts/check-dylib-exports.py suite/target/release/libdocxy_suite.so
@@ -334,8 +349,10 @@ jobs:
           workspaces: |
             suite -> target
             . -> target
+      # From suite/ (#2330); the sweep stages std.dll beside suite.exe.
       - name: Build release suite
-        run: cargo build --release --locked --manifest-path suite/Cargo.toml
+        working-directory: suite
+        run: cargo build --release --locked
       - name: Build release uiharness, the terminal editors and the fixture plugin
         run: cargo build --release --locked -p uiharness -p docxy -p xlsxy -p yppxy -p plugin_fixture
       - name: Sweep runner unit tests
@@ -431,10 +448,13 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: suite
+      # From suite/ (#2330), as in the Windows job.
       - name: Clippy
-        run: cargo clippy --manifest-path suite/Cargo.toml --all-targets --locked -- -D warnings
+        working-directory: suite
+        run: cargo clippy --all-targets --locked -- -D warnings
       - name: Test
-        run: cargo test --manifest-path suite/Cargo.toml --locked
+        working-directory: suite
+        run: cargo test --locked
 
   webapp:
     name: editable HTML (${{ matrix.os }})

@@ -32,7 +32,7 @@ Two halves, in two workspaces:
 ## Running the committed cases
 
 ```bash
-cargo build --release --manifest-path suite/Cargo.toml   # the harness drives a built suite
+(cd suite && cargo build --release)   # the harness drives a built suite; from suite/ (#2330)
 cargo run -p uiharness -- run uiharness/cases/sheet-selection.uit
 ```
 
@@ -1936,7 +1936,7 @@ dialog that reuses another's id is caught by review, and by
 `dialog-catalog-check` where a case opens it. The
 `inputs-typing-*.uit` cases are **generated** from it (one file per group of
 dialogs, each well inside the sweep's per-script timeout), and
-`cargo test --manifest-path suite/Cargo.toml inputs_typing_case_is_current`
+`cargo test inputs_typing_case_is_current` (from `suite/`)
 fails when a checked-in file differs; `UPDATE_INPUTS_TYPING=1` rewrites them.
 Do not edit them by hand.
 
@@ -2164,7 +2164,7 @@ focus and other apps cannot cover its pixels:
 
 ```sh
 sudo apt install xvfb openbox x11-utils
-cargo build --release --manifest-path suite/Cargo.toml
+(cd suite && cargo build --release)
 scripts/ui-linux.py -- cargo run -p uiharness -- run uiharness/cases/sheet-selection.uit
 # Exercise capture itself (PID, colors, movement, resize, repaint and occlusion):
 scripts/ui-linux.py -- cargo test -p uiharness --test linux_capture -- --ignored
@@ -2197,7 +2197,7 @@ inherits another file's tabs or view settings. The sweep runner runs each
 script that way, each on a private display of its own:
 
 ```sh
-cargo build --release --manifest-path suite/Cargo.toml
+(cd suite && cargo build --release)
 cargo build --release -p uiharness
 python3 scripts/ui-linux-sweep.py                                # every script
 python3 scripts/ui-linux-sweep.py uiharness/cases/doc-state.uit  # just these
@@ -2297,8 +2297,8 @@ reports these captures as `via offscreen render`.
 It needs a build made for it:
 
 ```bash
-cargo build --release --manifest-path suite/Cargo.toml \
-  --features harness-capture --target-dir suite/target/capture
+(cd suite && cargo build --release \
+  --features harness-capture --target-dir target/capture)
 cargo run --release -p uiharness -- run uiharness/cases/sheet-selection.uit \
   --suite suite/target/capture/release/suite
 ```
@@ -2342,7 +2342,7 @@ human looking at the whole picture.
 ```bash
 cargo test -p uiharness
 cargo clippy -p uiharness --all-targets -- -D warnings
-cargo test --manifest-path suite/Cargo.toml     # the app side: the gate, region and key parsing, the config root
+(cd suite && cargo test)     # the app side: the gate, region and key parsing, the config root
 ```
 
 The decisions live in pure free functions — parsing a script, resolving a region

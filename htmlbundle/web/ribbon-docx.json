@@ -1,5 +1,5 @@
 {
-  "_generated": "From suite/docxy (docxy_ribbon, table_tab, QAT_ITEMS, BACKSTAGE_RAIL, icons, theme). Do not edit; regenerate: UPDATE_RIBBON_SNAPSHOT=1 cargo test --manifest-path suite/Cargo.toml ribbon_export",
+  "_generated": "From suite/docxy (docxy_ribbon, table_tab, QAT_ITEMS, BACKSTAGE_RAIL, icons, theme). Do not edit; regenerate: UPDATE_RIBBON_SNAPSHOT=1 cargo test ribbon_export (from suite/)",
   "format": "docx",
   "tabs": [
     {
