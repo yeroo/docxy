@@ -398,6 +398,31 @@ harness instance never inherits `$YPPX_PLUGIN_DIR`, so without `plugin`
 lines it loads none, whatever the machine has installed.
 `project-plugin.uit` is the case; a terminal script takes no `plugin` line.
 
+### Extension plugins
+
+The suite loads its extension plugins (Rust `docxy_ext_*` libraries that add
+tab kinds, settings sections, a Mail and control namespaces, #2330) once, at
+start. A harness instance reads them from the folder `$DOCXY_EXT_PLUGIN_DIR`
+names instead of `<exe dir>/plugins`, and every launch points that at the
+sandbox's `ext-plugins/` and never passes the parent's on: without
+`ext-plugin` lines the folder is empty and the instance loads none, whatever
+is beside the suite. A script names the ones its instance starts with in
+`ext-plugin <name>` lines before its first case:
+
+```text
+ext-plugin docxy_ext_fixture
+
+test the plugin's card
+  call backstage {"action":"open"}
+```
+
+The runner copies each one, built beside the suite (`docxy_ext_fixture.dll`,
+`libdocxy_ext_fixture.so`, `libdocxy_ext_fixture.dylib`: `suite/ext_fixture_plugin`,
+which the suite's own `cargo build --release` builds), into that folder under
+its built name; a missing one is an error before anything launches.
+`ext-plugin.uit` and `ext-plugin-none.uit` are the cases; a terminal script
+takes no `ext-plugin` line.
+
 ### Assertions
 
 | Assertion | Reads |

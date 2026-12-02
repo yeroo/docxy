@@ -1,0 +1,19 @@
+# Extension plugins (#2330): ext-plugin.uit's suite without the plugin file.
+# No `ext-plugin` line, so the folder this instance reads its plugins from
+# (the sandbox's ext-plugins/) is empty, and the plugins beside the suite
+# exe are never read in a harness instance: no card, no tab kind, no
+# settings section, no verb, and nothing under app-info's `extensions`.
+
+test issue 2330 without the plugin file there is no card, no section and no verb
+  call app-info {}
+  assert reply.extensions is []
+  call backstage {"action":"open"}
+  call backstage-page {"page":"new"}
+  call backstage {"action":"read"}
+  call-error new-card {"card":"new-ext-card:plugin-fixture"} => no New card 'new-ext-card:plugin-fixture'
+  shot window
+  call pointer-wheel {"region":"backstage-content","dy":-6000}
+  call ext-settings {}
+  assert reply.count is 0
+  call backstage {"action":"close"}
+  call-error pluginfixture.read {} => unknown verb
