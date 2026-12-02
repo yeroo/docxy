@@ -464,13 +464,18 @@ jobs:
         run: cargo build --release -p docxy -p xlsxy --features docxy/html-export
 
       # From suite/, so cargo reads suite/.cargo/config.toml (`-C prefer-dynamic`,
-      # #2330); then the toolchain's libstd beside the exe and the suite library,
-      # where make-dmg.sh takes them into the app's Frameworks.
+      # and on macOS `-C rpath`, #2330); then the toolchain's libstd beside the
+      # exe and the suite library, where make-dmg.sh takes them into the app's
+      # Frameworks. The exe must name both through `@rpath`, or the app's
+      # `@executable_path/../Frameworks` rpath never applies.
       - name: Build desktop suite
         working-directory: suite
         run: |
           cargo build --release --features html-export
           python3 ../scripts/stage-suite-runtime.py target/release
+          otool -L target/release/suite
+          otool -L target/release/suite | grep -q '@rpath/libdocxy_suite.dylib'
+          otool -L target/release/suite | grep -q '@rpath/libstd-'
 
       # docxy-pdf (#2259) ships as one file in the CLI tarball: a root run, which
       # reads no suite/.cargo/config.toml and so links std statically, into a

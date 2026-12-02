@@ -49,8 +49,10 @@ fn main() {
 /// beside itself, where cargo leaves the library in `target/<profile>/`,
 /// `scripts/stage-suite-runtime.py` puts std, and the packages put both:
 /// Linux through the `$ORIGIN` rpath; macOS through `@executable_path` and,
-/// in the app, `@executable_path/../Frameworks`. Windows looks beside the
-/// exe first anyway.
+/// in the app, `@executable_path/../Frameworks`, which apply because the
+/// suite library's install name is `@rpath/libdocxy_suite.dylib` (`-C rpath`
+/// in `suite/.cargo/config.toml`). Windows looks beside the exe first
+/// anyway.
 fn plugin_runtime() {
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let version = std::process::Command::new(rustc)
