@@ -55,14 +55,21 @@ the repository root.
   (`ServersAreOurs`), so docxy's own install of the same CLSIDs is another
   owner. The COM entries carry no `uninsdelete*` flag:
   `CurUninstallStepChanged` (`RemoveServerIfOurs`) removes the ProgIDs, the
-  shim CLSID and Office's CLSID only while they are still ours.
+  shim CLSID and Office's CLSID only while they are still ours. It also runs
+  the `mk*typelib unregister` there, only then: the library ID is shared with
+  any other install of the servers, so there is no `[UninstallRun]`.
+- `--iscc` must be a file; ISCC failing or not starting is a
+  `RebrandError`, and `--out` stays as it was.
 - The `addtopath` task: `CurStepChanged(ssPostInstall)` appends `{app}` to
   HKCU `Environment\Path` once (`AddToPath`), and uninstall takes every
   matching entry out (`RemoveFromPath`).
 - Linux `install.sh` refuses a non-empty `--prefix` unless its `.installed`
   says `app=<APP_ID>`. It refuses a double quote, backquote, dollar or
   backslash in the folder names; `&`, `|` and `%` are escaped for sed and
-  the launcher's `Exec`. It lists the package's files in `.installed-files`. `uninstall.sh` removes only those,
+  the launcher's `Exec`. It records the package's own list,
+  `.package-files` (written by `build`, every path checked against `/` and
+  `..`), in `.installed-files`. It never lists the folder, so an in-place
+  rerun cannot adopt the user's files. `uninstall.sh` removes only those,
   then `rmdir`s the folders they leave empty, and never `rm -rf`s.
 - Release assets it needs (`release.yml`):
   - the Linux suite tarball (with `LICENSE` and `NOTICE`, no longer
@@ -77,7 +84,8 @@ the repository root.
   `packaging/inno/*.iss`. Rename an asset or member on either side and it
   fails.
 - Sibling lookups by file name:
-  - terminal docxy's PDF child is found as `<own stem>-pdf` beside the exe
+  - terminal docxy's PDF child is found as `<own name>-pdf` beside the exe
+    (the name less `EXE_SUFFIX`, in any case: `ex.docs` -> `ex.docs-pdf`)
     first (`docxy/src/pdf_view/child.rs` `beside`, `docs/claude/pdf-view.md`);
   - the suite's libraries keep their names (loader), and are allow-listed;
   - everything else starts `current_exe` or reads its own folder.

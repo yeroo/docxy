@@ -591,6 +591,41 @@ fn a_renamed_docxy_finds_the_child_by_its_own_stem_first() {
         child::beside(&bin.join(format!("docxy{suffix}"))),
         [bin.join(&plain)]
     );
+    // A dotted name keeps its dots: only the executable suffix comes off.
+    assert_eq!(
+        child::beside(&bin.join(format!("ex.docs{suffix}"))),
+        [bin.join(format!("ex.docs-pdf{suffix}")), bin.join(&plain)]
+    );
+}
+
+/// The own-name rule on its own, for either platform's suffix.
+#[test]
+fn the_childs_own_name_drops_only_the_executable_suffix() {
+    // Linux and macOS: no suffix, so nothing comes off.
+    assert_eq!(
+        child::own_child_name("example-docs", ""),
+        "example-docs-pdf"
+    );
+    assert_eq!(child::own_child_name("ex.docs", ""), "ex.docs-pdf");
+    assert_eq!(child::own_child_name("docxy", ""), "docxy-pdf");
+    // Windows: `.exe` in any case comes off, and comes back in lower case.
+    assert_eq!(
+        child::own_child_name("example-docs.exe", ".exe"),
+        "example-docs-pdf.exe"
+    );
+    assert_eq!(
+        child::own_child_name("Example-Docs.EXE", ".exe"),
+        "Example-Docs-pdf.exe"
+    );
+    assert_eq!(
+        child::own_child_name("ex.docs.exe", ".exe"),
+        "ex.docs-pdf.exe"
+    );
+    assert_eq!(
+        child::own_child_name("example-docs", ".exe"),
+        "example-docs-pdf.exe"
+    );
+    assert_eq!(child::own_child_name(".exe", ".exe"), "-pdf.exe");
 }
 
 /// This test binary run as a fake child: `fake_child` reads its mode from

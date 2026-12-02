@@ -111,6 +111,7 @@ GUID = re.compile(r"^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}
 BINARY_MAGIC = (b"\x7fELF", b"MZ", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe")
 
 BUILD_RECORD = "build.json"
+PACKAGE_FILES = ".package-files"
 BUILD_TOOL = "examples/branding rebrand.py, build record 1"
 ICONS = {
     "png": (16, 32, 48, 64, 128, 256),
@@ -605,6 +606,13 @@ def build_linux(folder, work, out, names, values, templates, icons, record):
         rel = f"share/icons/hicolor/{size}x{size}/apps/{names['DESKTOP_ID']}.png"
         take(icons / f"icon-{size}.png", rel, 0o644, None)
 
+    # The package's own files, which install.sh records and uninstall.sh
+    # removes: never a listing of the folder, which may hold the user's files.
+    listing = stage / PACKAGE_FILES
+    own = sorted(name.split("/", 1)[1] for name in staged) + [PACKAGE_FILES]
+    listing.write_text("".join(f"{rel}\n" for rel in sorted(own)), encoding="utf-8")
+    take(listing, PACKAGE_FILES, 0o644, None)
+
     (out / "linux").mkdir(parents=True, exist_ok=True)
     write_tarball(out / "linux" / tarball, staged, record, f"linux/{tarball}")
     return out / "linux" / tarball
@@ -675,7 +683,11 @@ def build_windows(folder, work, out, names, values, templates, icons, record):
 
 
 def find_iscc(explicit):
+    """Inno Setup's compiler: --iscc when given (it must be a file), else the
+    usual place on Windows, else None."""
     if explicit:
+        if not Path(explicit).is_file():
+            raise RebrandError(f"--iscc {explicit} is not a file")
         return explicit
     if os.name == "nt":
         for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")):
@@ -725,10 +737,7 @@ def build(args):
     values = dict(names)
     values["VERSION"] = version
     values["VERSION_NUMERIC"] = numeric_version(version)
-    if "windows" in targets:
-        if "com" not in pin:
-            raise RebrandError("the pin has no 'com' section, which the Windows package needs")
-        values.update(com_keys(pin["com"]))
+    iscc = find_iscc(args.iscc) if "windows" in targets else None
 
     # Everything is built in a folder beside --out and moved there only when
     # it passed its check, so a failed build leaves --out as it was.
@@ -739,6 +748,8 @@ def build(args):
         package = staging / "package"
         package.mkdir()
         private = verify_assets(pin, folder, args.target, work / "release")
+        if "windows" in targets:
+            values.update(com_keys(pin["com"]))
         record = Record()
         if "linux" in targets:
             tarball = build_linux(private, work, package, names, values, templates, icons, record)
@@ -761,9 +772,11 @@ def build(args):
         print("check: no upstream name outside the allow-list; every release file unchanged")
 
         if "windows" in targets:
-            iscc = find_iscc(args.iscc)
             if iscc:
-                subprocess.run([str(iscc), "setup.iss"], cwd=package / "windows", check=True)
+                try:
+                    subprocess.run([str(iscc), "setup.iss"], cwd=package / "windows", check=True)
+                except (OSError, subprocess.CalledProcessError) as e:
+                    raise RebrandError(f"ISCC failed on windows/setup.iss: {e}") from None
                 print(f"compiled windows/Output/{names['APP_ID']}-setup.exe")
             else:
                 print("Inno Setup not found: compile windows/setup.iss on Windows with ISCC.exe")

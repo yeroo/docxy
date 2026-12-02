@@ -247,12 +247,16 @@ class LinuxBuildTest(Case):
         }
         for name in expected_exec:
             self.assertEqual(files.get(name), 0o755, name)
-        for name in ("LICENSE", "NOTICE", "README.txt", "share/applications/com.example.office.desktop"):
+        for name in ("LICENSE", "NOTICE", "README.txt", ".package-files", "share/applications/com.example.office.desktop"):
             self.assertEqual(files.get(f"example-office/{name}"), 0o644, name)
         for size in (16, 32, 48, 64, 128, 256):
             self.assertIn(f"example-office/share/icons/hicolor/{size}x{size}/apps/com.example.office.png", files)
         for name, m in members.items():
             self.assertEqual((m.mtime, m.uid, m.gid, m.uname, m.gname), (0, 0, 0, "", ""), name)
+        # The package's own file list is every file in it, itself included.
+        with tarfile.open(tarball) as tar:
+            listed = tar.extractfile("example-office/.package-files").read().decode().splitlines()
+        self.assertEqual(listed, sorted(n.split("/", 1)[1] for n in files))
 
     def test_the_programs_are_the_release_bytes(self):
         _, members, _ = self.tar_members()
@@ -327,6 +331,33 @@ class LinuxBuildTest(Case):
         self.sh(prefix / "uninstall.sh", env=env)
         left = sorted(p.relative_to(prefix).as_posix() for p in prefix.rglob("*"))
         self.assertEqual(left, ["notes.txt", "share", "share/applications", "share/applications/extra.desktop"])
+
+    @unittest.skipUnless(shutil.which("sh"), "needs a POSIX sh")
+    def test_an_install_run_again_in_place_keeps_the_users_files(self):
+        package = self.unpack()
+        home, env = self.home()
+        prefix = home / "opt" / "eo"
+        self.sh(package / "install.sh", "--prefix", prefix, env=env)
+        (prefix / "plugins").mkdir()
+        (prefix / "plugins" / "mine.so").write_text("mine")
+        # The installed install.sh, run where it lies: its folder is the prefix.
+        self.sh(prefix / "install.sh", "--prefix", prefix, env=env)
+        listed = (prefix / ".installed-files").read_text().splitlines()
+        self.assertNotIn("plugins/mine.so", listed)
+        self.sh(prefix / "uninstall.sh", env=env)
+        left = sorted(p.relative_to(prefix).as_posix() for p in prefix.rglob("*"))
+        self.assertEqual(left, ["plugins", "plugins/mine.so"])
+
+    @unittest.skipUnless(shutil.which("sh"), "needs a POSIX sh")
+    def test_install_refuses_a_file_list_that_leaves_the_package(self):
+        package = self.unpack()
+        home, env = self.home()
+        listing = package / ".package-files"
+        listing.write_text(listing.read_text() + "../../outside\n")
+        done = self.sh(package / "install.sh", "--prefix", home / "opt" / "eo", env=env, check=False)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("outside the package; refused", done.stderr)
+        self.assertFalse((home / "opt" / "eo").exists())
 
     @unittest.skipUnless(shutil.which("sh"), "needs a POSIX sh")
     def test_the_launcher_carries_a_folder_name_with_ampersand_and_percent(self):
@@ -448,10 +479,22 @@ class WindowsBuildTest(Case):
         self.assertIn("((CompareText(Existing, ShimClsid) = 0) and ServersAreOurs(ShimClsid))", setup)
         self.assertIn(
             "RemoveServerIfOurs('Excel.Application', 'Excel.Application.16', "
-            "'{7B3F9E20-4C1A-4E8B-A2D6-9F5C1E0B7A31}', '{00024500-0000-0000-C000-000000000046}');",
+            "'{7B3F9E20-4C1A-4E8B-A2D6-9F5C1E0B7A31}', '{00024500-0000-0000-C000-000000000046}',\n"
+            "      'mktypelib.exe', 'example-office-excel.tlb');",
             setup,
         )
         self.assertIn("Ours := ServersAreOurs(ShimClsid);", setup)
+        # The shared type libraries are unregistered only for our own servers,
+        # from [Code], never unconditionally from [UninstallRun].
+        self.assertNotIn("[UninstallRun]", setup)
+        self.assertNotIn('"unregister', setup.split("\n[Code]\n")[0])
+        self.assertIn(
+            "  if Ours then\n"
+            "    Exec(ShimsDir() + TypelibTool, 'unregister \"' + ShimsDir() + Typelib + '\"', '',\n"
+            "      SW_HIDE, ewWaitUntilTerminated, ResultCode);",
+            setup,
+        )
+        self.assertIn("'mkwordtypelib.exe', 'example-office-word.tlb');", setup)
 
     def test_no_unescaped_brace_reaches_an_inno_constant(self):
         # Outside [Code] and comments, every '{' is a known constant or '{{'.
@@ -488,7 +531,6 @@ class WindowsBuildTest(Case):
         self.assertIn("OutputBaseFilename=example-office-setup\n", setup)
         self.assertIn("VersionInfoVersion=9.8.7\n", setup)
         self.assertIn('Parameters: "register ""{app}\\shims\\example-office-excel.tlb"""', setup)
-        self.assertIn('Filename: "{app}\\shims\\mkwordtypelib.exe"; Parameters: "unregister ""{app}\\shims\\example-office-word.tlb"""', setup)
 
 
 class TemplateTest(Case):
@@ -632,7 +674,6 @@ class LeakCheckTest(Case):
         self.assertIn("!example-office/example-docs: changed since it was taken from docxy-linux-x86_64", problems[0])
 
 
-@unittest.skipUnless(MAKE_ICONS.is_file(), "the icons were not drawn by icons/make-icons.py")
 class OutFolderTest(Case):
     def test_an_out_folder_that_is_not_a_build_is_refused_and_kept(self):
         self.out.mkdir()
@@ -668,6 +709,32 @@ class OutFolderTest(Case):
         self.assertFalse(self.out.exists())
 
 
+class IsccTest(Case):
+    def test_an_iscc_that_is_not_a_file_is_refused_before_building(self):
+        code, err = self.build("--target", "windows", "--iscc", self.tmp / "no-such-ISCC.exe")
+        self.assertEqual(code, 1)
+        self.assertIn("--iscc", err)
+        self.assertIn("is not a file", err)
+        self.assertFalse(self.out.exists())
+
+    def test_a_failing_iscc_is_reported_not_raised(self):
+        iscc = self.tmp / "ISCC.exe"
+        iscc.write_text("#!/bin/sh\necho compile error >&2\nexit 2\n")
+        iscc.chmod(0o755)
+        code, err = self.build("--target", "windows", "--iscc", iscc)
+        self.assertEqual(code, 1)
+        self.assertIn("ISCC failed on windows/setup.iss", err)
+        self.assertFalse(self.out.exists())
+
+    def test_an_iscc_that_cannot_start_is_reported_not_raised(self):
+        iscc = self.tmp / "ISCC.exe"
+        iscc.write_text("not a program")
+        iscc.chmod(0o644)
+        code, err = self.build("--target", "windows", "--iscc", iscc)
+        self.assertEqual(code, 1)
+        self.assertIn("ISCC failed on windows/setup.iss", err)
+
+
 class DownloadTest(Case):
     def test_the_cache_is_the_users_own(self):
         old = os.environ.get("XDG_CACHE_HOME")
@@ -698,6 +765,7 @@ class DownloadTest(Case):
         self.assertEqual((cache / "docxy-linux-x86_64").read_bytes(), (self.release / "docxy-linux-x86_64").read_bytes())
 
 
+@unittest.skipUnless(MAKE_ICONS.is_file(), "the icons were not drawn by icons/make-icons.py")
 class IconTest(unittest.TestCase):
     def test_the_committed_icons_are_what_the_script_draws(self):
         make_icons = load("make_icons", MAKE_ICONS)

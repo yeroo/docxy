@@ -8,6 +8,12 @@
       "reason": "The suite library: the suite executable loads it by this name, so renaming it would need a rebuild."
     },
     {
+      "in": "content",
+      "path": "linux/*.tar.gz!*/.package-files",
+      "string": "libdocxy_suite.so",
+      "reason": "The package's own file list, which install.sh records for uninstall.sh, names the suite library (see the file-name entry)."
+    },
+    {
       "in": "name",
       "path": "windows/files/docxy_suite.dll",
       "string": "docxy_suite",

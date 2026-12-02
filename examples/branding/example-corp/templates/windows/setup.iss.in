@@ -90,10 +90,6 @@ Filename: "{app}\shims\@COM_EXCEL_TYPELIB_TOOL@"; Parameters: "register ""{app}\
 Filename: "{app}\shims\@COM_WORD_TYPELIB_TOOL@"; Parameters: "register ""{app}\shims\@TLB_WORD@"""; Components: shims; Flags: runhidden waituntilterminated; StatusMsg: "Registering the Word automation type library..."
 Filename: "{app}\@SUITE_EXE@.exe"; Description: "Start @PRODUCT@ now"; Flags: nowait postinstall skipifsilent
 
-[UninstallRun]
-Filename: "{app}\shims\@COM_EXCEL_TYPELIB_TOOL@"; Parameters: "unregister ""{app}\shims\@TLB_EXCEL@"""; Components: shims; Flags: runhidden waituntilterminated; RunOnceId: "UnregisterExcelTypeLib"
-Filename: "{app}\shims\@COM_WORD_TYPELIB_TOOL@"; Parameters: "unregister ""{app}\shims\@TLB_WORD@"""; Components: shims; Flags: runhidden waituntilterminated; RunOnceId: "UnregisterWordTypeLib"
-
 [Code]
 const
   ClassesKey = 'Software\Classes\';
@@ -166,11 +162,17 @@ end;
   still this installation's: another program, or another install of the
   same servers, may have taken them over since. The ProgIDs go first, while
   the shim's CLSID still shows whose they are. }
-procedure RemoveServerIfOurs(ProgId, VersionedProgId, ShimClsid, OfficeClsid: String);
+procedure RemoveServerIfOurs(ProgId, VersionedProgId, ShimClsid, OfficeClsid, TypelibTool, Typelib: String);
 var
   Ours: Boolean;
+  ResultCode: Integer;
 begin
   Ours := ServersAreOurs(ShimClsid);
+  { The type library is registered by its library ID, which another install
+    of the same servers shares: unregister it only for our own servers. }
+  if Ours then
+    Exec(ShimsDir() + TypelibTool, 'unregister "' + ShimsDir() + Typelib + '"', '',
+      SW_HIDE, ewWaitUntilTerminated, ResultCode);
   if Ours and (CompareText(MappedClsid(ProgId), ShimClsid) = 0) then
     RegDeleteKeyIncludingSubkeys(HKCU, ClassesKey + ProgId);
   if Ours and (CompareText(MappedClsid(VersionedProgId), ShimClsid) = 0) then
@@ -251,8 +253,10 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
   begin
-    RemoveServerIfOurs('@COM_EXCEL_PROGID@', '@COM_EXCEL_PROGID_VERSIONED@', '@COM_EXCEL_SHIM_CLSID@', '@COM_EXCEL_OFFICE_CLSID@');
-    RemoveServerIfOurs('@COM_WORD_PROGID@', '@COM_WORD_PROGID_VERSIONED@', '@COM_WORD_SHIM_CLSID@', '@COM_WORD_OFFICE_CLSID@');
+    RemoveServerIfOurs('@COM_EXCEL_PROGID@', '@COM_EXCEL_PROGID_VERSIONED@', '@COM_EXCEL_SHIM_CLSID@', '@COM_EXCEL_OFFICE_CLSID@',
+      '@COM_EXCEL_TYPELIB_TOOL@', '@TLB_EXCEL@');
+    RemoveServerIfOurs('@COM_WORD_PROGID@', '@COM_WORD_PROGID_VERSIONED@', '@COM_WORD_SHIM_CLSID@', '@COM_WORD_OFFICE_CLSID@',
+      '@COM_WORD_TYPELIB_TOOL@', '@TLB_WORD@');
     RemoveFromPath(ExpandConstant('{app}'));
   end;
 end;

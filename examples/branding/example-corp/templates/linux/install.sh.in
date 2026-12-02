@@ -38,6 +38,23 @@ esac
 
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 
+# The package's own files, by path inside the folder, as the package lists
+# them in .package-files: all uninstall.sh removes. Never a listing of the
+# folder, which may hold the user's own files. An earlier install's list is
+# kept too, for files a newer package no longer has. Checked before
+# anything is written.
+if [ ! -f "$here/.package-files" ]; then
+    echo "install.sh: $here/.package-files is missing; unpack the package again" >&2
+    exit 1
+fi
+while IFS= read -r rel; do
+    case "$rel" in
+        ''|/*|..|../*|*/../*|*/..)
+            echo "install.sh: .package-files names $rel, outside the package; refused" >&2
+            exit 1 ;;
+    esac
+done < "$here/.package-files"
+
 # Install only into an empty or missing folder, or over an earlier install
 # of this package, so uninstall.sh never has anything but its own to remove.
 if [ -d "$prefix" ] && [ "$(CDPATH= cd -- "$prefix" && pwd)" != "$here" ] &&
@@ -52,16 +69,12 @@ prefix=$(CDPATH= cd -- "$prefix" && pwd)
 bindir=$(CDPATH= cd -- "$bindir" && pwd)
 data=${XDG_DATA_HOME:-$HOME/.local/share}
 
-# The package's own files, by path inside the folder: all uninstall.sh
-# removes. An earlier install's list is kept too, for files a newer package
-# no longer has.
-files=$(cd "$here" && find . \( -type f -o -type l \) ! -name .installed ! -name .installed-files | sed 's|^\./||')
 if [ "$here" != "$prefix" ]; then
     cp -Rp "$here"/. "$prefix"/
 fi
 {
-    [ -f "$prefix/.installed-files" ] && cat "$prefix/.installed-files"
-    printf '%s\n' "$files"
+    if [ -f "$prefix/.installed-files" ]; then cat "$prefix/.installed-files"; fi
+    cat "$here/.package-files"
 } | sort -u > "$prefix/.installed-files.new"
 mv "$prefix/.installed-files.new" "$prefix/.installed-files"
 
