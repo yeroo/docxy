@@ -2215,6 +2215,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "docxy-ext-fixture"
+version = "0.1.0"
+dependencies = [
+ "docxy-suite",
+ "gpui",
+]
+
+[[package]]
 name = "docxy-integration"
 version = "0.1.0"
 dependencies = [

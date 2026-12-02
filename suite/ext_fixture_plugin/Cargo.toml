@@ -1,0 +1,25 @@
+[package]
+name = "docxy-ext-fixture"
+description = "A test extension plugin for the suite (#2330): one tab kind and its settings section, loaded from plugins/."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+# A Rust dylib against the suite's own (`docxy_suite`), as every extension
+# plugin is: built in this workspace, with the suite's toolchain, lock and
+# features, so the two share gpui, the App and its globals.
+[lib]
+name = "docxy_ext_fixture"
+crate-type = ["dylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+docxy-suite = { path = "../docxy" }
+# No features of its own: a feature only this crate asked for would change
+# gpui's build, and a second gpui does not load beside the suite's.
+gpui.workspace = true
