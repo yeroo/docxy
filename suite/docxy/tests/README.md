@@ -21,7 +21,7 @@ and types real keys, so don't touch the machine while it runs):
 
 ```powershell
 # build first, then run
-cargo build --manifest-path suite/Cargo.toml
+Push-Location suite; cargo build; Pop-Location   # from suite/, as its .cargo/config.toml needs
 pwsh suite/docxy/tests/ui_e2e.ps1        # or: powershell -File suite/docxy/tests/ui_e2e.ps1
 ```
 

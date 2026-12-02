@@ -31,8 +31,10 @@ cargo test --workspace
 cargo fmt --all --check
 cargo clippy --all-targets -- -D warnings
 
-cargo test --manifest-path suite/Cargo.toml
-cargo clippy --manifest-path suite/Cargo.toml --all-targets -- -D warnings
+# the desktop suite, its own workspace: from suite/, where cargo reads
+# suite/.cargo/config.toml (-C prefer-dynamic, the suite library is a Rust dylib)
+(cd suite && cargo test)
+(cd suite && cargo clippy --all-targets -- -D warnings)
 ```
 
 Saving must not lose anything: the **docx round-trip fidelity gate**
@@ -58,7 +60,7 @@ way to catch a regression that lives in event handling or rendering, where gpui
 `#[test]` cannot go:
 
 ```
-cargo build --release --manifest-path suite/Cargo.toml
+(cd suite && cargo build --release)
 cargo run -p uiharness -- run uiharness/cases/sheet-selection.uit
 cargo test -p uiharness
 ```

@@ -291,7 +291,7 @@ fn inputs_typing_case_is_current() {
     }
     assert!(
         stale.is_empty(),
-        "{} differ from the catalogue; regenerate with UPDATE_INPUTS_TYPING=1 cargo test --manifest-path suite/Cargo.toml inputs_typing_case_is_current",
+        "{} differ from the catalogue; regenerate with UPDATE_INPUTS_TYPING=1 cargo test inputs_typing_case_is_current, from suite/",
         stale.join(", ")
     );
 }

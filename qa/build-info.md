@@ -7,8 +7,8 @@ CI or release artifact. Run by a person on a scratch clone, never your working t
 the git-less fallback, the JSON and the dialog's state. These cases cover what
 only a build can: that the stamp follows the tree.
 
-**Setup for every case:** a scratch clone, `cargo build --manifest-path suite/Cargo.toml`
-(the suite is its own workspace), and for the terminal editors `cargo build -p docxy`.
+**Setup for every case:** a scratch clone, `(cd suite && cargo build)`
+(the suite is its own workspace, built from `suite/`), and for the terminal editors `cargo build -p docxy`.
 Run the suite normally; the `commit:` line of `--version` (and the short SHA on
 File › Account's summary line) must match `git rev-parse HEAD`.
 
@@ -24,7 +24,7 @@ regression each one is meant to catch.
    `suite/docxy/src/about.rs`), then `git add -u` so the index changes. (Cargo reruns the
    build script on HEAD, the branch ref and the index, not on a first edit to a clean,
    unstaged tree; `touch buildinfo/build.rs` does the same.)
-2. `cargo build --manifest-path suite/Cargo.toml`, then `suite/target/debug/suite --version`.
+2. `(cd suite && cargo build)`, then `suite/target/debug/suite --version`.
 3. Start the suite, open File › Account, press **About docxy suite**, then **Copy**
    and paste into a text editor.
 
@@ -115,7 +115,7 @@ Help tab, with File closed, and Feedback carry the same build to GitHub.
 
 **Steps:**
 1. Build the suite from a dirty scratch clone as in the first case (edit a tracked file,
-   `git add -u`, `cargo build --manifest-path suite/Cargo.toml`).
+   `git add -u`, `(cd suite && cargo build)`).
 2. Open a workbook, a document and a Project file. On each, click the **Help** tab (the last
    tab; Alt, Y reaches it by KeyTips) and press **About docxy suite**. Compare the `commit` row with
    `git rev-parse HEAD`, then press **Close**.
