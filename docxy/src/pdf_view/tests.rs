@@ -543,6 +543,56 @@ fn the_child_is_found_by_its_variable_beside_docxy_or_on_path() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A brand renames `docxy` and its child together (#2334): `example-docs`
+/// finds `example-docs-pdf` beside it, ahead of a `docxy-pdf` there, which
+/// still comes ahead of `PATH`.
+#[test]
+fn a_renamed_docxy_finds_the_child_by_its_own_stem_first() {
+    let dir = std::env::temp_dir().join(format!("docxy-pdf-stem-{}", std::process::id()));
+    let bin = dir.join("bin");
+    let on_path = dir.join("path");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir_all(&on_path).unwrap();
+    let suffix = std::env::consts::EXE_SUFFIX;
+    let plain = format!("docxy-pdf{suffix}");
+    let own = format!("example-docs-pdf{suffix}");
+    let exe = bin.join(format!("example-docs{suffix}"));
+    let path = || Some(std::env::join_paths([on_path.clone()]).unwrap());
+    std::fs::write(on_path.join(&plain), b"").unwrap();
+
+    // Only on PATH: found there.
+    assert_eq!(
+        child::find_child_in(None, Some(exe.clone()), path()).unwrap(),
+        on_path.join(&plain)
+    );
+    // `docxy-pdf` beside comes ahead of PATH when the own-stem one is absent.
+    std::fs::write(bin.join(&plain), b"").unwrap();
+    assert_eq!(
+        child::find_child_in(None, Some(exe.clone()), path()).unwrap(),
+        bin.join(&plain)
+    );
+    // The own-stem child comes ahead of both.
+    std::fs::write(bin.join(&own), b"").unwrap();
+    assert_eq!(
+        child::find_child_in(None, Some(exe.clone()), path()).unwrap(),
+        bin.join(&own)
+    );
+    // The variable still wins.
+    assert_eq!(
+        child::find_child_in(Some(on_path.join(&plain).into()), Some(exe.clone()), path()).unwrap(),
+        on_path.join(&plain)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // The places tried beside an executable, in order; `docxy`'s own stem
+    // names `docxy-pdf`, tried once.
+    assert_eq!(child::beside(&exe), [bin.join(&own), bin.join(&plain)]);
+    assert_eq!(
+        child::beside(&bin.join(format!("docxy{suffix}"))),
+        [bin.join(&plain)]
+    );
+}
+
 /// This test binary run as a fake child: `fake_child` reads its mode from
 /// its arguments (libtest takes them as more name filters, which match
 /// nothing else).

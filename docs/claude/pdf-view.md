@@ -494,7 +494,10 @@ the same renderer for terminal docxy and the VS Code extension (#2259).
   never a `.md` or web page by `format_for`, a `.pdf` without it goes the
   old way) to `pdf_view::run`, its own loop beside `App`; `--pdf|--md|
   --docx|--html` with a PDF input exit 2 (`headless_refusal`). `Child`
-  finds `docxy-pdf` as `$DOCXY_PDF`, beside `current_exe`, or on `PATH`
+  finds `docxy-pdf` as `$DOCXY_PDF`, beside `current_exe` as
+  `<its stem>-pdf` then as `docxy-pdf` (`child::beside`: a brand's
+  `example-docs` finds `example-docs-pdf`, #2334; `current_exe` resolves a
+  `~/.local/bin` link on Linux), or on `PATH` as `docxy-pdf`
   (`find_child_in`); stderr is null (it would draw over the viewer), lines
   before the hello are skipped, one question at a time on `Engine`'s
   thread, `recv_timeout` 20 s; a timeout, death or nonsense kills it, the
