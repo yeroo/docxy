@@ -55472,17 +55472,20 @@ pub fn run(extensions: ext::Extensions) {
     if let Some(code) = pdf_view::worker::child_main(&std::env::args_os().collect::<Vec<_>>()) {
         std::process::exit(code);
     }
+    // The command line, read once: files to open (e.g. double-clicking a
+    // document in Explorer, opened on top of the restored hot-exit session),
+    // `--version`, and the opt-in `--harness` flag.
+    let cli = harness::parse_args(std::env::args_os().skip(1));
     // `--version`: the build block, before the crash hook, the control server or
     // any window (#1023), and before the extension plugins load.
-    if harness::parse_args(std::env::args_os().skip(1)).version {
+    if cli.version {
         about::print_version();
         return;
     }
     // A harness instance: `--harness` or the variable. Decided here, as the
     // extension plugins' folder depends on it; the gate below still refuses
     // one aimed at the real config.
-    let want_harness = harness::parse_args(std::env::args_os().skip(1)).harness
-        || harness::env_flag(std::env::var_os(harness::HARNESS_ENV));
+    let want_harness = cli.harness || harness::env_flag(std::env::var_os(harness::HARNESS_ENV));
     // Extension plugins from `plugins/` beside the exe (#2330), before the
     // agent's way in, so `suite --mcp` serves their control namespaces, and
     // before the App: a library's initialisers (gpui's `actions!` among
@@ -55537,10 +55540,6 @@ pub fn run(extensions: ext::Extensions) {
     for error in &plugin_errors {
         crashlog::startup(&config_root(), &format!("docxy: {error}"));
     }
-    // The command line: files to open (e.g. double-clicking a document in
-    // Explorer, opened on top of the restored hot-exit session), plus the
-    // opt-in `--harness` flag.
-    let cli = harness::parse_args(std::env::args_os().skip(1));
     for flag in &cli.unknown_flags {
         eprintln!("docxy: ignoring unknown option {flag}");
     }
