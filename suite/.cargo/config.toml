@@ -13,8 +13,8 @@
 rustflags = ["-C", "prefer-dynamic"]
 
 # macOS (#2330): `-C rpath` is what makes rustc give a dylib the install name
-# `@rpath/<file>` (rustc's linker.rs; without it ld64 records the output path
-# in `target/<profile>/deps/`). The `suite` exe and every plugin record the
+# `@rpath/<file>` (rustc's linker.rs; without it ld64 records the output path,
+# a folder of the build under `target/`). The `suite` exe and every plugin record the
 # suite library by that name, so the `@executable_path` and
 # `@executable_path/../Frameworks` rpaths from docxy/build.rs find it beside
 # the exe and in the app. The extra rpaths it adds (the build's own folders,

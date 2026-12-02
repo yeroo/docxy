@@ -1294,8 +1294,8 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
     - macOS: `@executable_path` and `@executable_path/../Frameworks`, both
       from `build.rs`. They apply only because the suite library's install
       name is `@rpath/libdocxy_suite.dylib`: rustc gives a dylib that name
-      only under `-C rpath` (otherwise ld64 records its path in
-      `target/<profile>/deps/`), which `suite/.cargo/config.toml` sets for
+      only under `-C rpath` (otherwise ld64 records its output path, a
+      folder of the build under `target/`), which `suite/.cargo/config.toml` sets for
       macOS. `release.yml` checks the exe with `otool -L`. Untested here; the
       macOS jobs are the check;
     - Windows: the exe's folder first.
@@ -1441,8 +1441,10 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
   kind's or namespace's into `ext::Installed`.
 - **Tests:**
   - `suite/ext_fixture_plugin/tests/load.rs` runs against the real fixture
-    dylib, which cargo builds before the package's integration tests,
-    beside the test exe in `deps/`. On Linux it reads `/proc/self/maps` to
+    dylib, which cargo builds before the package's integration tests. It
+    takes the nearest folder above the test exe that holds it: `deps/` in
+    cargo's old build-dir layout, the copy cargo makes of every dylib in
+    `target/<profile>/` in the new one (CI's). On Linux it reads `/proc/self/maps` to
     tell a file never opened from one opened. Cases:
     - the fixture loaded;
     - a stale build (one byte of every id run changed) refused and never
