@@ -19,8 +19,9 @@ the same renderer for terminal docxy and the VS Code extension (#2259).
   repeats PdfCraft's root `[patch.crates-io]` (minus its egui/winit entries)
   as git sources at the same rev. **A bump of the rev moves every entry**:
   compare the two tables, and keep lopdf's (its fuzz fixes are what the
-  worker's hostile inputs need). Those crates get `opt-level = 2` in dev
-  builds: unoptimized, a page draws 25-40x slower and the corpus tests crawl.
+  worker's hostile inputs need). Those crates are at `opt-level = 2` in dev
+  builds (as every crate is since #2330, `suite/Cargo.toml`): unoptimized, a
+  page draws 25-40x slower and the corpus tests crawl.
 - Slice 2 (#2255) adds `-cos` (the working document, `write_incremental`),
   `-annot` (appearances for comments without one), `-forms` (fields,
   `set_value`, field appearances, password values) and `-model` (a page's
