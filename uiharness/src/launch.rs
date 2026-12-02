@@ -613,8 +613,8 @@ pub fn launch_on_desktop_with_env(
 }
 
 /// Whether the child keeps the parent's variable `name`: everything but the
-/// agwinterm variables ([`is_terminal_integration_var`]) and
-/// [`PLUGIN_DIR_ENV`], in any case.
+/// agwinterm variables ([`is_terminal_integration_var`]), [`PLUGIN_DIR_ENV`]
+/// and [`EXT_PLUGIN_DIR_ENV`], in any case.
 fn kept_from_parent(name: &std::ffi::OsStr) -> bool {
     !is_terminal_integration_var(name)
         && !name.eq_ignore_ascii_case(PLUGIN_DIR_ENV)
