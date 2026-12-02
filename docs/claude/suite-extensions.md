@@ -1292,7 +1292,12 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
   - The exe finds both beside itself:
     - Linux: `$ORIGIN`;
     - macOS: `@executable_path` and `@executable_path/../Frameworks`, both
-      from `build.rs` (untested here; the macOS jobs are the check);
+      from `build.rs`. They apply only because the suite library's install
+      name is `@rpath/libdocxy_suite.dylib`: rustc gives a dylib that name
+      only under `-C rpath` (otherwise ld64 records its path in
+      `target/<profile>/deps/`), which `suite/.cargo/config.toml` sets for
+      macOS. `release.yml` checks the exe with `otool -L`. Untested here; the
+      macOS jobs are the check;
     - Windows: the exe's folder first.
   - `docxy-pdf` built from `suite/` gets `$ORIGIN` too (`pdfpages/build.rs`).
   - Under `cargo run`/`cargo test` the sysroot's lib folder is on the loader
@@ -1342,8 +1347,17 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
   variable.
   - A plugin's file is `docxy_ext_*`, or off Windows `libdocxy_ext_*`
     (cargo's own name), with the platform's library extension.
-  - Plugins load in file-name order, are never unloaded, and on Unix are
-    opened `RTLD_NOW | RTLD_LOCAL`.
+  - Plugins load in file-name order. Each file is read first:
+    - one with the same bytes as an earlier file (`libdocxy_ext_x` beside
+      `docxy_ext_x`, a renamed copy) is skipped as "the same library as
+      <earlier>";
+    - one whose bytes do not hold the suite's build id is refused (below).
+
+    Only then is it opened, on Unix `RTLD_NOW | RTLD_LOCAL`. A library once
+    opened is never closed, even when refused after the open: its
+    initialisers may have linked its code into the suite's lists (gpui's
+    `inventory` of actions), which a `dlclose` would leave pointing at
+    unmapped memory.
   - `ext_plugins.rs` is the loader. It is a `#[doc(hidden)] pub mod`, for
     the fixture package's tests only.
 - **The build id.** `ext::BUILD_ID_PARTS` is made of:
@@ -1352,10 +1366,18 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
   - `buildinfo::COMMIT`;
   - `buildinfo::DIRTY`.
 
-  It is a `const`, so `export_plugin!` names it in the plugin and the plugin
-  holds its own parts. Both sides format the parts with
-  `ext::build_id_of`, and the host compares the result with
-  `ext::build_id()`.
+  `ext::BUILD_ID_BYTES` is one run of bytes built from them at compile
+  time: `ext::BUILD_ID_MARKER` (`docxy-ext-build-id:`), the parts joined
+  with `"; "`, a NUL. It is a `const`, so `export_plugin!` names it in the
+  plugin, as a `#[used]` static, and the plugin's file holds its own id.
+  - **Before the open:** `ext_plugins::check_file_id` looks for the marker
+    in the file's bytes, and the file passes when one marker is followed by
+    the suite's id (`ext::build_id()`) and a NUL. With only other ids it is
+    refused, both ids said; with no marker it is no extension plugin. A
+    debug build holds the run twice (DWARF keeps a copy).
+  - **After the open:** `docxy_ext_build_id_v1` answers the static's id,
+    compared again. Only a file that holds the suite's id besides its own
+    reaches this; `load.rs` makes one by appending the run.
   - **What it catches:** the same crate hashes with different source (the
     suite at commit Y, a plugin built against X). A difference in features,
     dependencies (a gpui bump) or toolchain changes the crate hashes every
@@ -1367,8 +1389,12 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
     built against docxy as a git dependency outside a git work tree reads
     `unknown` on both sides. Both are accepted.
   - **The ctor caveat:** on Unix a library's initialisers (gpui's
-    `actions!` inventory, any `#[ctor]`) run at `dlopen`, before the id can
-    be read.
+    `actions!` inventory, any `#[ctor]`) run at `dlopen`. A stale or
+    foreign build and an identical copy are refused before that. Two
+    different builds of one plugin with the same id (one commit, different
+    dirty trees, or a copy changed by a byte) are both opened. If the
+    plugin declares gpui actions, the App panics at start ("Action with
+    name ... already registered"). This is the remaining case.
 - **Order in `run`.**
   1. The child modes.
   2. `--version`.
@@ -1383,27 +1409,40 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
   `ext::install` validates them with their origins
   (`ext_kinds::validate_from`, `control_tools::validate_namespaces_from`).
 - **The skips.** Each is one line naming the file; nothing aborts:
-  - a refused file: not a library, missing (a dangling link), no build id,
-    another build id (both ids said), no register function, or a register
-    that panicked (`catch_unwind`);
+  - a refused file:
+    - before the open: unreadable (a dangling link), the same bytes as an
+      earlier file, no build id in its bytes, or only another build id
+      (both ids said);
+    - after it: not a library, another exported id, no register function,
+      or a register that panicked (`catch_unwind`);
   - a second Mail (when `main` or an earlier plugin has one);
   - a repeated kind id or namespace (`... from plugin <file> ...`).
 - **app-info.** app-info's `extensions` has one entry per plugin file:
   - loaded: `{file, kinds, sections, mail, namespaces, left_out}`, where
-    `left_out` is the lines for what `install` did not take of it;
+    `left_out` is the lines for what the suite did not take of it. `mail`
+    is true only when `merge` took its Mail;
   - not loaded: `{file, reason}`.
 
-  The files are kept in a `OnceLock` set before the App, and the left-out
-  lines in `ext::Installed`.
+  The files are kept in a `OnceLock` set before the App. A second Mail's
+  line goes into its `PluginFile::left_out` (from `merge`), a repeated
+  kind's or namespace's into `ext::Installed`.
 - **Tests:**
   - `suite/ext_fixture_plugin/tests/load.rs` runs against the real fixture
     dylib, which cargo builds before the package's integration tests,
-    beside the test exe in `deps/`. Cases: loaded, another build id, two
-    copies (two inodes, two loads; the fixture runs no initialisers of its
-    own), a dangling file.
-  - Unit tests: `ext_plugins` (names, missing folder, garbage file, merge
-    and a second Mail), `ext_kinds` and `control_tools_tests` (a plugin's
-    repeat named), `uiharness` (`ext-plugin` lines and the variable).
+    beside the test exe in `deps/`. On Linux it reads `/proc/self/maps` to
+    tell a file never opened from one opened. Cases:
+    - the fixture loaded;
+    - a stale build (one byte of every id run changed) refused and never
+      mapped;
+    - one refused after the open and still mapped;
+    - an identical copy skipped and never mapped;
+    - two different files with one kind (a copy a byte longer, still
+      loadable) both loaded;
+    - a dangling file.
+  - Unit tests: `ext_plugins` (names, missing folder, garbage file, the id
+    found in a file's bytes, merge and a second Mail with its app-info
+    entry), `ext_kinds` and `control_tools_tests` (a plugin's repeat named),
+    `uiharness` (`ext-plugin` lines and the variable).
   - UI cases: `ext-plugin.uit` (card, tab drawn by the plugin, section,
     app-info) and `ext-plugin-none.uit` (none of it).
 - **Not done:** a register that panics has no test of its own: it needs a

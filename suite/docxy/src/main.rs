@@ -55493,7 +55493,7 @@ pub fn run(extensions: ext::Extensions) {
     let mut plugin_errors: Vec<String> = Vec::new();
     let mut origins = ext_plugins::Origins::default();
     if let Some(dir) = ext_plugins::folder(want_harness) {
-        let found = ext_plugins::load_dir(&dir, &ext::build_id());
+        let mut found = ext_plugins::load_dir(&dir, ext::build_id());
         for line in &found.loaded {
             eprintln!("docxy: {line}");
         }
@@ -55506,7 +55506,8 @@ pub fn run(extensions: ext::Extensions) {
         }
         plugin_errors = found.errors;
         if let Some(extensions) = extensions.as_mut() {
-            let (from, merge_errors) = ext_plugins::merge(extensions, found.registered);
+            let (from, merge_errors) =
+                ext_plugins::merge(extensions, found.registered, &mut found.files);
             origins = from;
             plugin_errors.extend(merge_errors);
         }

@@ -8,11 +8,16 @@
 //! with the suite. It says `docxy_suite::export_plugin!(register)`, which
 //! exports `docxy_ext_build_id_v1` and `docxy_ext_register_v1`.
 //!
-//! A library is opened only when its build id ([`ext::build_id`]) is the
-//! suite's. Every refusal is one line naming the file and why; nothing
-//! aborts. Libraries are never unloaded: their code backs the views they
-//! made. On Unix a library's initialisers (gpui's `actions!`, any `#[ctor]`)
-//! run when it is opened, before its id can be read.
+//! Each file is read before it is opened: one with the same bytes as an
+//! earlier file is skipped, and one whose bytes do not hold the suite's
+//! build id ([`ext::BUILD_ID_BYTES`]) is refused, so a stale or foreign
+//! build never runs its initialisers (gpui's `actions!`, any `#[ctor]`; on
+//! Unix they run when a library is opened), and the same library is never
+//! opened twice. A file that passes is opened, its exported id compared
+//! again, its register function called. Every refusal is one line naming
+//! the file and why; nothing aborts. A library once opened is never
+//! closed: its initialisers may have registered its code with the suite,
+//! and its code backs the views it made.
 //!
 //! Public, but not part of the extension API: the fixture plugin's tests
 //! load it through [`load_dir`].
@@ -55,6 +60,8 @@ pub struct PluginFile {
     pub mail: bool,
     /// The control namespaces it registered.
     pub namespaces: Vec<String>,
+    /// What [`merge`] did not take of it (a second Mail), one line each.
+    pub left_out: Vec<String>,
     /// Why it was not loaded; `None` when it was.
     pub reason: Option<String>,
 }
@@ -76,6 +83,7 @@ impl PluginFile {
                 .iter()
                 .map(|n| n.namespace.clone())
                 .collect(),
+            left_out: Vec::new(),
             reason: None,
         }
     }
@@ -106,11 +114,13 @@ pub(crate) struct Origins {
 
 /// Adds what the plugins `registered` to `extensions`, after what `main`
 /// passed, in file-name order. A plugin's Mail is taken only when there is
-/// none yet; a second is left out, with a line saying so. Returns where each
+/// none yet; a second is left out, with a line saying so, which also goes
+/// into its entry of `files`, whose `mail` turns false. Returns where each
 /// kind and namespace came from, and those lines.
 pub(crate) fn merge(
     extensions: &mut ext::Extensions,
     registered: Vec<(String, ext::Registrar)>,
+    files: &mut [PluginFile],
 ) -> (Origins, Vec<String>) {
     let mut origins = Origins {
         kinds: vec![None; extensions.kinds.len()],
@@ -120,9 +130,14 @@ pub(crate) fn merge(
     for (file, r) in registered {
         if let Some(mail) = r.mail {
             if extensions.mail.is_some() {
-                errors.push(format!(
+                let line = format!(
                     "extension plugin {file}: its Mail not loaded: the suite already has a Mail"
-                ));
+                );
+                if let Some(entry) = files.iter_mut().find(|f| f.file == file) {
+                    entry.mail = false;
+                    entry.left_out.push(line.clone());
+                }
+                errors.push(line);
             } else {
                 extensions.mail = Some(mail);
                 extensions.mail_settings = r.mail_settings;
@@ -142,8 +157,8 @@ pub(crate) fn merge(
 
 /// app-info's `extensions` (#2330): each plugin file of this process,
 /// loaded (`{file, kinds, sections, mail, namespaces, left_out}`: `left_out`
-/// the lines for what the suite did not take of it, a repeated kind id or
-/// namespace) or not (`{file, reason}`).
+/// the lines for what the suite did not take of it, a second Mail, a
+/// repeated kind id or namespace) or not (`{file, reason}`).
 pub(crate) fn app_info_json(cx: &gpui::App) -> ext::Json {
     use ext::Json;
     let strs = |v: &[String]| Json::Arr(v.iter().cloned().map(Json::Str).collect());
@@ -162,10 +177,15 @@ pub(crate) fn app_info_json(cx: &gpui::App) -> ext::Json {
             (
                 "left_out",
                 Json::Arr(
-                    left_out
+                    f.left_out
                         .iter()
-                        .filter(|(file, _)| file == &f.file)
-                        .map(|(_, line)| Json::Str(line.clone()))
+                        .chain(
+                            left_out
+                                .iter()
+                                .filter(|(file, _)| file == &f.file)
+                                .map(|(_, line)| line),
+                        )
+                        .map(|line| Json::Str(line.clone()))
                         .collect(),
                 ),
             ),
@@ -196,10 +216,12 @@ pub fn is_plugin_file(name: &str) -> bool {
     stem.starts_with("docxy_ext_") || (!cfg!(windows) && stem.starts_with("libdocxy_ext_"))
 }
 
-/// Opens every plugin in `dir`, in file-name order, checks its build id
-/// against `expected` (the suite's is [`ext::build_id`]) and calls its
-/// register function. A missing folder is no plugin, not an error; a plugin
-/// name that is no file (a dangling link) is one, said as any other.
+/// Loads every plugin in `dir`, in file-name order: reads it, skips it when
+/// an earlier file has the same bytes, refuses it unless its bytes hold the
+/// build id `expected` (the suite's is [`ext::build_id`]), then opens it,
+/// compares its exported id and calls its register function. A missing
+/// folder is no plugin, not an error; a plugin name that is no file (a
+/// dangling link) is one, said as any other.
 pub fn load_dir(dir: &Path, expected: &str) -> Loaded {
     let start = Instant::now();
     let mut out = Loaded::default();
@@ -217,12 +239,14 @@ pub fn load_dir(dir: &Path, expected: &str) -> Loaded {
         })
         .collect();
     files.sort();
+    // The files read so far: name, path, length.
+    let mut seen: Vec<(String, PathBuf, usize)> = Vec::new();
     for path in files {
         let one = Instant::now();
         let file = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        match load_one(&path, expected) {
+        match check_then_load(&path, &file, &mut seen, expected) {
             Ok(registrar) => {
                 let listed = PluginFile::of(file.clone(), &registrar);
                 let mut what = vec![format!("kinds: {}", listed.kinds.join(", "))];
@@ -258,13 +282,86 @@ pub fn load_dir(dir: &Path, expected: &str) -> Loaded {
     out
 }
 
+/// The checks on a plugin file's bytes before it is opened, then
+/// [`load_one`]. `seen` gains this file once it is read.
+fn check_then_load(
+    path: &Path,
+    file: &str,
+    seen: &mut Vec<(String, PathBuf, usize)>,
+    expected: &str,
+) -> Result<ext::Registrar, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot be read: {e}"))?;
+    let same = seen.iter().find(|(_, earlier, len)| {
+        *len == bytes.len() && std::fs::read(earlier).is_ok_and(|b| b == bytes)
+    });
+    if let Some((earlier, _, _)) = same {
+        return Err(format!("the same library as {earlier}"));
+    }
+    seen.push((file.to_string(), path.to_path_buf(), bytes.len()));
+    check_file_id(&bytes, expected)?;
+    drop(bytes);
+    load_one(path, expected)
+}
+
+/// The longest id [`check_file_id`] reads behind a marker it finds.
+const MAX_ID_LEN: usize = 512;
+
+/// Whether `bytes`, a plugin file's, hold `expected` as `export_plugin!`
+/// keeps it: [`ext::BUILD_ID_MARKER`], the id, a NUL. Without any marker the
+/// file is no extension plugin; with only other ids it was built for another
+/// suite, and the first of them is said.
+pub(crate) fn check_file_id(bytes: &[u8], expected: &str) -> Result<(), String> {
+    let marker = ext::BUILD_ID_MARKER;
+    let mut other: Option<&[u8]> = None;
+    let mut at = 0;
+    while let Some(found) = find(&bytes[at..], marker) {
+        let rest = &bytes[at + found + marker.len()..];
+        let id = &rest[..rest
+            .iter()
+            .take(MAX_ID_LEN)
+            .position(|&b| b == 0)
+            .unwrap_or(rest.len().min(MAX_ID_LEN))];
+        if id == expected.as_bytes() && rest.get(id.len()) == Some(&0) {
+            return Ok(());
+        }
+        other.get_or_insert(id);
+        at += found + 1;
+    }
+    match other {
+        None => Err("not an extension plugin (no build id)".into()),
+        Some(id) => Err(format!(
+            "built for another suite build (plugin: {}; suite: {expected})",
+            String::from_utf8_lossy(id)
+        )),
+    }
+}
+
+/// Where `needle` first starts in `hay`.
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    let first = *needle.first()?;
+    let mut at = 0;
+    while at + needle.len() <= hay.len() {
+        let next = hay[at..=hay.len() - needle.len()]
+            .iter()
+            .position(|&b| b == first)?;
+        at += next;
+        if &hay[at..at + needle.len()] == needle {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
 type BuildIdFn = unsafe extern "C" fn(*mut usize) -> *const u8;
 type RegisterFn = fn(&mut ext::Registrar);
 
-/// One library: opened, its build id compared, its register function run
-/// inside `catch_unwind`. Kept loaded for the life of the process.
+/// One library whose file passed [`check_file_id`]: opened and at once
+/// leaked, never closed (its initialisers may have put its code in the
+/// suite's lists, gpui's actions among them), its exported build id
+/// compared, its register function run inside `catch_unwind`.
 fn load_one(path: &Path, expected: &str) -> Result<ext::Registrar, String> {
-    let lib = open(path)?;
+    let lib: &'static libloading::Library = Box::leak(Box::new(open(path)?));
     // SAFETY: the symbol is `export_plugin!`'s, of this exact type; a
     // library without it is refused before anything else is called.
     let build_id = unsafe { lib.get::<BuildIdFn>(b"docxy_ext_build_id_v1") }
@@ -288,17 +385,16 @@ fn load_one(path: &Path, expected: &str) -> Result<ext::Registrar, String> {
         .map_err(|e| format!("no register function: {e}"))?;
     let register: RegisterFn = *register;
     let mut registrar = ext::Registrar::default();
-    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| register(&mut registrar)));
-    // Leaked whatever happened: a panic may have left its code referenced.
-    std::mem::forget(lib);
-    ran.map_err(|p| {
-        let why = p
-            .downcast_ref::<&str>()
-            .map(|s| s.to_string())
-            .or_else(|| p.downcast_ref::<String>().cloned())
-            .unwrap_or_else(|| "a panic".to_string());
-        format!("its register function panicked: {why}")
-    })?;
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| register(&mut registrar))).map_err(
+        |p| {
+            let why = p
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| p.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "a panic".to_string());
+            format!("its register function panicked: {why}")
+        },
+    )?;
     Ok(registrar)
 }
 
@@ -355,13 +451,16 @@ mod tests {
             kinds: vec![ext::ExtKind::new("own", "Own", "Sub", "Own", factory)],
             ..Default::default()
         };
-        let (origins, errors) = merge(
-            &mut extensions,
-            vec![
-                ("a.so".into(), registrar(true, "first", "one")),
-                ("b.so".into(), registrar(true, "second", "two")),
-            ],
-        );
+        let registered = vec![
+            ("a.so".to_string(), registrar(true, "first", "one")),
+            ("b.so".to_string(), registrar(true, "second", "two")),
+        ];
+        let mut files: Vec<PluginFile> = registered
+            .iter()
+            .map(|(f, r)| PluginFile::of(f.clone(), r))
+            .collect();
+        assert!(files[1].mail);
+        let (origins, errors) = merge(&mut extensions, registered, &mut files);
         let ids: Vec<&str> = extensions.kinds.iter().map(|k| k.id.as_str()).collect();
         assert_eq!(ids, ["own", "first", "second"]);
         assert_eq!(
@@ -379,6 +478,40 @@ mod tests {
             "{}",
             errors[0]
         );
+        // app-info's entries: the first took its Mail, the second did not.
+        assert!(files[0].mail && files[0].left_out.is_empty());
+        assert!(!files[1].mail);
+        assert_eq!(files[1].left_out, errors);
+    }
+
+    /// The build id is looked for in a file's bytes: behind the marker and
+    /// before a NUL, anywhere in the file, any earlier other id said.
+    #[test]
+    fn a_files_build_id_is_found_in_its_bytes() {
+        let own = |id: &str| {
+            let mut b = ext::BUILD_ID_MARKER.to_vec();
+            b.extend_from_slice(id.as_bytes());
+            b.push(0);
+            b
+        };
+        let mut file = b"\x7fELF padding".to_vec();
+        file.extend(own("old; build"));
+        file.extend_from_slice(b"more");
+        assert_eq!(
+            check_file_id(&file, "new; build"),
+            Err("built for another suite build (plugin: old; build; suite: new; build)".into())
+        );
+        file.extend(own("new; build"));
+        assert_eq!(check_file_id(&file, "new; build"), Ok(()));
+        // A longer id that starts with the expected one is not it.
+        assert!(check_file_id(&own("new; build; x"), "new; build").is_err());
+        assert_eq!(
+            check_file_id(b"no marker here", "new; build"),
+            Err("not an extension plugin (no build id)".into())
+        );
+        // The suite's own run of bytes holds its own id.
+        assert_eq!(check_file_id(&ext::BUILD_ID_BYTES, ext::build_id()), Ok(()));
+        assert!(ext::build_id().contains("docxy-suite"));
     }
 
     #[test]
@@ -394,7 +527,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join(format!("docxy_ext_garbage{}", std::env::consts::DLL_SUFFIX));
         std::fs::write(&file, b"not a library").unwrap();
-        let got = load_dir(&dir, &ext::build_id());
+        let got = load_dir(&dir, ext::build_id());
         std::fs::remove_dir_all(&dir).ok();
         assert!(got.registered.is_empty());
         assert_eq!(got.files.len(), 1);

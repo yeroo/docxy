@@ -846,9 +846,9 @@ impl Registrar {
 /// as every symbol name carries them. A tree with changes keeps its commit,
 /// so two such development builds compare equal.
 ///
-/// A `const`, evaluated where it is named: [`export_plugin!`] names it in the
-/// plugin, so the plugin holds its parts as they were when it was compiled,
-/// and the suite compares them, through [`build_id_of`], with its own.
+/// A `const`, evaluated where it is named: [`export_plugin!`] names
+/// [`BUILD_ID_BYTES`], made of these, in the plugin, so the plugin holds the
+/// id as it was when it was compiled, and the suite compares it with its own.
 ///
 /// [`export_plugin!`]: crate::export_plugin
 pub const BUILD_ID_PARTS: [&str; 3] = [
@@ -857,15 +857,63 @@ pub const BUILD_ID_PARTS: [&str; 3] = [
     if buildinfo::DIRTY { "dirty" } else { "clean" },
 ];
 
-/// The build id made of `parts` (#2330): the one function the suite and its
-/// plugins both format their own [`BUILD_ID_PARTS`] with.
-pub fn build_id_of(parts: &[&str; 3]) -> String {
-    parts.join("; ")
+/// What comes before the build id in a plugin's file (#2330). The loader
+/// looks for it, the id and a NUL in the file's bytes before it opens the
+/// file, so a plugin built for another suite never runs its initialisers.
+pub const BUILD_ID_MARKER: &[u8] = b"docxy-ext-build-id:";
+
+const BUILD_ID_SEP: &str = "; ";
+
+/// The length of [`BUILD_ID_BYTES`]: the marker, the parts joined with
+/// `"; "`, a NUL.
+pub const BUILD_ID_BYTES_LEN: usize = BUILD_ID_MARKER.len()
+    + BUILD_ID_PARTS[0].len()
+    + BUILD_ID_PARTS[1].len()
+    + BUILD_ID_PARTS[2].len()
+    + 2 * BUILD_ID_SEP.len()
+    + 1;
+
+/// The build id as one run of bytes (#2330): [`BUILD_ID_MARKER`], the
+/// [`BUILD_ID_PARTS`] joined with `"; "`, a NUL. [`export_plugin!`] keeps it
+/// in the plugin as a `#[used]` static, where the loader finds it in the
+/// file.
+///
+/// [`export_plugin!`]: crate::export_plugin
+pub const BUILD_ID_BYTES: [u8; BUILD_ID_BYTES_LEN] = build_id_bytes();
+
+const fn build_id_bytes() -> [u8; BUILD_ID_BYTES_LEN] {
+    const fn put(out: &mut [u8; BUILD_ID_BYTES_LEN], at: usize, bytes: &[u8]) -> usize {
+        let mut i = 0;
+        while i < bytes.len() {
+            out[at + i] = bytes[i];
+            i += 1;
+        }
+        at + bytes.len()
+    }
+    let mut out = [0u8; BUILD_ID_BYTES_LEN];
+    let mut at = put(&mut out, 0, BUILD_ID_MARKER);
+    let mut i = 0;
+    while i < BUILD_ID_PARTS.len() {
+        if i > 0 {
+            at = put(&mut out, at, BUILD_ID_SEP.as_bytes());
+        }
+        at = put(&mut out, at, BUILD_ID_PARTS[i].as_bytes());
+        i += 1;
+    }
+    // The last byte stays 0: the NUL.
+    assert!(at == BUILD_ID_BYTES_LEN - 1);
+    out
+}
+
+/// The id inside a [`BUILD_ID_BYTES`] run: past the marker, before the NUL.
+pub fn build_id_in(bytes: &[u8; BUILD_ID_BYTES_LEN]) -> &[u8] {
+    &bytes[BUILD_ID_MARKER.len()..BUILD_ID_BYTES_LEN - 1]
 }
 
 /// This suite's build id (#2330), which a plugin's must equal.
-pub fn build_id() -> String {
-    build_id_of(&BUILD_ID_PARTS)
+pub fn build_id() -> &'static str {
+    static OWN: [u8; BUILD_ID_BYTES_LEN] = BUILD_ID_BYTES;
+    std::str::from_utf8(build_id_in(&OWN)).expect("the build id's parts are str")
 }
 
 /// Exports an extension plugin's entry points (#2330): the build id it was
@@ -877,15 +925,17 @@ pub fn build_id() -> String {
 macro_rules! export_plugin {
     ($register:path) => {
         /// The build this plugin was made against: a pointer to its bytes,
-        /// their length through `len`. Formatted once, from the
-        /// `BUILD_ID_PARTS` this crate was compiled with.
+        /// their length through `len`. The `BUILD_ID_BYTES` this crate was
+        /// compiled with, kept as one run in the library's file, where the
+        /// loader looks for it before it opens the file.
         ///
         /// # Safety
         /// `len` points to a writable `usize`.
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn docxy_ext_build_id_v1(len: *mut usize) -> *const u8 {
-            static ID: ::std::sync::OnceLock<::std::string::String> = ::std::sync::OnceLock::new();
-            let id = ID.get_or_init(|| $crate::ext::build_id_of(&$crate::ext::BUILD_ID_PARTS));
+            #[used]
+            static ID: [u8; $crate::ext::BUILD_ID_BYTES_LEN] = $crate::ext::BUILD_ID_BYTES;
+            let id = $crate::ext::build_id_in(&ID);
             // SAFETY: the caller passes a writable `usize`.
             unsafe { *len = id.len() };
             id.as_ptr()
