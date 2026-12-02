@@ -9,11 +9,12 @@
 //! exports `docxy_ext_build_id_v1` and `docxy_ext_register_v1`.
 //!
 //! Each file is read before it is opened: one with the same bytes as an
-//! earlier file is skipped, and one whose bytes do not hold the suite's
-//! build id ([`ext::BUILD_ID_BYTES`]) is refused, so a stale or foreign
+//! earlier file is skipped, one whose bytes do not hold the suite's build
+//! id ([`ext::plugin_run`]) is refused, and so is one whose package name
+//! (kept after the id) an earlier file already had. So a stale or foreign
 //! build never runs its initialisers (gpui's `actions!`, any `#[ctor]`; on
-//! Unix they run when a library is opened), and the same library is never
-//! opened twice. A file that passes is opened, its exported id compared
+//! Unix they run when a library is opened), and no plugin is opened twice,
+//! whichever builds of it lie in the folder. A file that passes is opened, its exported id compared
 //! again, its register function called. Every refusal is one line naming
 //! the file and why; nothing aborts. A library once opened is never
 //! closed: its initialisers may have registered its code with the suite,
@@ -56,7 +57,8 @@ pub struct PluginFile {
     pub kinds: Vec<String>,
     /// Those of them with a settings section.
     pub sections: Vec<String>,
-    /// Whether it registered a Mail.
+    /// Whether the suite took its Mail: true when it registered one, until
+    /// [`merge`] clears it because the suite already had one.
     pub mail: bool,
     /// The control namespaces it registered.
     pub namespaces: Vec<String>,
@@ -155,6 +157,21 @@ pub(crate) fn merge(
     (origins, errors)
 }
 
+/// The lines for the kinds of `registered` the suite leaves out, as
+/// `ext::install` finds them after [`merge`] (here with no kinds of
+/// `main`'s): for the fixture package's tests, which see a repeated kind id
+/// from two plugins said with its file.
+pub fn kinds_left_out(registered: Vec<(String, ext::Registrar)>) -> Vec<String> {
+    let mut extensions = ext::Extensions::default();
+    let (origins, _) = merge(&mut extensions, registered, &mut []);
+    let kinds = origins.kinds.into_iter().zip(extensions.kinds).collect();
+    crate::ext_kinds::validate_from(kinds)
+        .1
+        .into_iter()
+        .map(|(_, line)| line)
+        .collect()
+}
+
 /// app-info's `extensions` (#2330): each plugin file of this process,
 /// loaded (`{file, kinds, sections, mail, namespaces, left_out}`: `left_out`
 /// the lines for what the suite did not take of it, a second Mail, a
@@ -239,8 +256,7 @@ pub fn load_dir(dir: &Path, expected: &str) -> Loaded {
         })
         .collect();
     files.sort();
-    // The files read so far: name, path, length.
-    let mut seen: Vec<(String, PathBuf, usize)> = Vec::new();
+    let mut seen = Seen::default();
     for path in files {
         let one = Instant::now();
         let file = path
@@ -282,47 +298,74 @@ pub fn load_dir(dir: &Path, expected: &str) -> Loaded {
     out
 }
 
+/// What [`load_dir`] has seen of the folder so far.
+#[derive(Default)]
+struct Seen {
+    /// Each file read: name, path, length.
+    files: Vec<(String, PathBuf, usize)>,
+    /// Each package passed on to be opened: package, file.
+    packages: Vec<(String, String)>,
+}
+
 /// The checks on a plugin file's bytes before it is opened, then
-/// [`load_one`]. `seen` gains this file once it is read.
+/// [`load_one`]: the same bytes as an earlier file, the suite's build id,
+/// the package of an earlier file. `seen` gains this file once it is read,
+/// and its package once it is passed on to be opened.
 fn check_then_load(
     path: &Path,
     file: &str,
-    seen: &mut Vec<(String, PathBuf, usize)>,
+    seen: &mut Seen,
     expected: &str,
 ) -> Result<ext::Registrar, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("cannot be read: {e}"))?;
-    let same = seen.iter().find(|(_, earlier, len)| {
+    let same = seen.files.iter().find(|(_, earlier, len)| {
         *len == bytes.len() && std::fs::read(earlier).is_ok_and(|b| b == bytes)
     });
     if let Some((earlier, _, _)) = same {
         return Err(format!("the same library as {earlier}"));
     }
-    seen.push((file.to_string(), path.to_path_buf(), bytes.len()));
-    check_file_id(&bytes, expected)?;
+    seen.files
+        .push((file.to_string(), path.to_path_buf(), bytes.len()));
+    let package = check_file_id(&bytes, expected)?;
     drop(bytes);
+    if let Some((_, earlier)) = seen.packages.iter().find(|(p, _)| *p == package) {
+        return Err(format!("the same plugin ({package}) as {earlier}"));
+    }
+    seen.packages.push((package, file.to_string()));
     load_one(path, expected)
 }
 
-/// The longest id [`check_file_id`] reads behind a marker it finds.
+/// The longest id or package name [`check_file_id`] reads behind a marker
+/// it finds.
 const MAX_ID_LEN: usize = 512;
 
-/// Whether `bytes`, a plugin file's, hold `expected` as `export_plugin!`
-/// keeps it: [`ext::BUILD_ID_MARKER`], the id, a NUL. Without any marker the
-/// file is no extension plugin; with only other ids it was built for another
-/// suite, and the first of them is said.
-pub(crate) fn check_file_id(bytes: &[u8], expected: &str) -> Result<(), String> {
+/// Up to `MAX_ID_LEN` bytes of `rest` before its first NUL, and whether
+/// that NUL is there.
+fn until_nul(rest: &[u8]) -> (&[u8], bool) {
+    match rest.iter().take(MAX_ID_LEN).position(|&b| b == 0) {
+        Some(end) => (&rest[..end], true),
+        None => (&rest[..rest.len().min(MAX_ID_LEN)], false),
+    }
+}
+
+/// The package name `bytes`, a plugin file's, hold after `expected`, as
+/// `export_plugin!` keeps them ([`ext::plugin_run`]): [`ext::BUILD_ID_MARKER`],
+/// the id, a NUL, the package, a NUL. Without any marker the file is no
+/// extension plugin; with only other ids it was built for another suite,
+/// and the first of them is said.
+pub(crate) fn check_file_id(bytes: &[u8], expected: &str) -> Result<String, String> {
     let marker = ext::BUILD_ID_MARKER;
     let mut other: Option<&[u8]> = None;
     let mut at = 0;
     while let Some(found) = find(&bytes[at..], marker) {
         let rest = &bytes[at + found + marker.len()..];
-        let id = &rest[..rest
-            .iter()
-            .take(MAX_ID_LEN)
-            .position(|&b| b == 0)
-            .unwrap_or(rest.len().min(MAX_ID_LEN))];
-        if id == expected.as_bytes() && rest.get(id.len()) == Some(&0) {
-            return Ok(());
+        let (id, ended) = until_nul(rest);
+        if ended && id == expected.as_bytes() {
+            if let (package, true) = until_nul(&rest[id.len() + 1..]) {
+                if !package.is_empty() {
+                    return Ok(String::from_utf8_lossy(package).into_owned());
+                }
+            }
         }
         other.get_or_insert(id);
         at += found + 1;
@@ -488,29 +531,36 @@ mod tests {
     /// before a NUL, anywhere in the file, any earlier other id said.
     #[test]
     fn a_files_build_id_is_found_in_its_bytes() {
-        let own = |id: &str| {
+        let own = |id: &str, package: &str| {
             let mut b = ext::BUILD_ID_MARKER.to_vec();
             b.extend_from_slice(id.as_bytes());
+            b.push(0);
+            b.extend_from_slice(package.as_bytes());
             b.push(0);
             b
         };
         let mut file = b"\x7fELF padding".to_vec();
-        file.extend(own("old; build"));
+        file.extend(own("old; build", "pkg"));
         file.extend_from_slice(b"more");
         assert_eq!(
             check_file_id(&file, "new; build"),
             Err("built for another suite build (plugin: old; build; suite: new; build)".into())
         );
-        file.extend(own("new; build"));
-        assert_eq!(check_file_id(&file, "new; build"), Ok(()));
+        file.extend(own("new; build", "pkg"));
+        assert_eq!(check_file_id(&file, "new; build"), Ok("pkg".into()));
         // A longer id that starts with the expected one is not it.
-        assert!(check_file_id(&own("new; build; x"), "new; build").is_err());
+        assert!(check_file_id(&own("new; build; x", "pkg"), "new; build").is_err());
+        // The id without a package after it is no plugin's run.
+        assert!(check_file_id(&own("new; build", ""), "new; build").is_err());
         assert_eq!(
             check_file_id(b"no marker here", "new; build"),
             Err("not an extension plugin (no build id)".into())
         );
-        // The suite's own run of bytes holds its own id.
-        assert_eq!(check_file_id(&ext::BUILD_ID_BYTES, ext::build_id()), Ok(()));
+        // A plugin's run, as `export_plugin!` makes it, holds the suite's id
+        // and the package.
+        const RUN: [u8; ext::BUILD_ID_BYTES_LEN + 4] = ext::plugin_run("pkg");
+        assert_eq!(check_file_id(&RUN, ext::build_id()), Ok("pkg".into()));
+        assert_eq!(ext::build_id_in(&RUN), ext::build_id().as_bytes());
         assert!(ext::build_id().contains("docxy-suite"));
     }
 

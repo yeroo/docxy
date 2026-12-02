@@ -1351,7 +1351,13 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
     - one with the same bytes as an earlier file (`libdocxy_ext_x` beside
       `docxy_ext_x`, a renamed copy) is skipped as "the same library as
       <earlier>";
-    - one whose bytes do not hold the suite's build id is refused (below).
+    - one whose bytes do not hold the suite's build id is refused (below);
+    - one whose package name (kept after the id) an earlier file already
+      had is refused as "the same plugin (<package>) as <earlier>": two
+      builds of one plugin (a rebuild, a stripped copy, an old
+      `docxy_ext_x` beside a new `libdocxy_ext_x`) would submit its gpui
+      actions twice, and gpui panics at App start on a repeated action
+      name.
 
     Only then is it opened, on Unix `RTLD_NOW | RTLD_LOCAL`. A library once
     opened is never closed, even when refused after the open: its
@@ -1369,10 +1375,14 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
   `ext::BUILD_ID_BYTES` is one run of bytes built from them at compile
   time: `ext::BUILD_ID_MARKER` (`docxy-ext-build-id:`), the parts joined
   with `"; "`, a NUL. It is a `const`, so `export_plugin!` names it in the
-  plugin, as a `#[used]` static, and the plugin's file holds its own id.
+  plugin, and the plugin's file holds its own id: the macro keeps
+  `ext::plugin_run(CARGO_PKG_NAME)` as a `#[used]` static, that run
+  followed by the plugin's package name and a NUL (`env!` there reads the
+  plugin's own package).
   - **Before the open:** `ext_plugins::check_file_id` looks for the marker
     in the file's bytes, and the file passes when one marker is followed by
-    the suite's id (`ext::build_id()`) and a NUL. With only other ids it is
+    the suite's id (`ext::build_id()`), a NUL, a package name and a NUL; it
+    answers the package. With only other ids it is
     refused, both ids said; with no marker it is no extension plugin. A
     debug build holds the run twice (DWARF keeps a copy).
   - **After the open:** `docxy_ext_build_id_v1` answers the static's id,
@@ -1390,11 +1400,11 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
     `unknown` on both sides. Both are accepted.
   - **The ctor caveat:** on Unix a library's initialisers (gpui's
     `actions!` inventory, any `#[ctor]`) run at `dlopen`. A stale or
-    foreign build and an identical copy are refused before that. Two
-    different builds of one plugin with the same id (one commit, different
-    dirty trees, or a copy changed by a byte) are both opened. If the
-    plugin declares gpui actions, the App panics at start ("Action with
-    name ... already registered"). This is the remaining case.
+    foreign build, an identical copy and another build of an opened
+    plugin's package are refused before that. The remaining case: two
+    different plugins that declare gpui actions with the same names
+    collide, and the App panics at start ("Action with name ... already
+    registered"). Action namespaces are each plugin's own business.
 - **Order in `run`.**
   1. The child modes.
   2. `--version`.
@@ -1411,8 +1421,8 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
 - **The skips.** Each is one line naming the file; nothing aborts:
   - a refused file:
     - before the open: unreadable (a dangling link), the same bytes as an
-      earlier file, no build id in its bytes, or only another build id
-      (both ids said);
+      earlier file, no build id in its bytes, only another build id (both
+      ids said), or the package of an earlier file;
     - after it: not a library, another exported id, no register function,
       or a register that panicked (`catch_unwind`);
   - a second Mail (when `main` or an earlier plugin has one);
@@ -1436,8 +1446,12 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
       mapped;
     - one refused after the open and still mapped;
     - an identical copy skipped and never mapped;
-    - two different files with one kind (a copy a byte longer, still
-      loadable) both loaded;
+    - another build of the same plugin (a copy a byte longer, still
+      loadable) refused as the same plugin and never mapped;
+    - another plugin with the same kind (the package name's last letter
+      changed in every run) loaded, its kind left out naming its file
+      (`ext_plugins::kinds_left_out`: `merge`, then `validate_from`, as
+      `install` does);
     - a dangling file.
   - Unit tests: `ext_plugins` (names, missing folder, garbage file, the id
     found in a file's bytes, merge and a second Mail with its app-info

@@ -10,7 +10,7 @@
 
 use docxy_ext_fixture::{KIND_ID, NAMESPACE};
 use docxy_suite::ext;
-use docxy_suite::ext_plugins::{Loaded, load_dir};
+use docxy_suite::ext_plugins::{Loaded, kinds_left_out, load_dir};
 use std::env::consts::{DLL_PREFIX, DLL_SUFFIX};
 use std::path::{Path, PathBuf};
 
@@ -81,6 +81,35 @@ fn stale_fixture() -> (Vec<u8>, String) {
     (bytes, String::from_utf8(id).unwrap())
 }
 
+/// The fixture's package name, kept after its build id.
+const PACKAGE: &str = "docxy-ext-fixture";
+
+/// The fixture's bytes with the last letter of its package name changed in
+/// every run: another plugin, built for this suite, registering the same
+/// kind.
+fn other_plugin() -> Vec<u8> {
+    let mut bytes = std::fs::read(fixture()).unwrap();
+    let mut run = ext::BUILD_ID_MARKER.to_vec();
+    run.extend_from_slice(ext::build_id().as_bytes());
+    run.push(0);
+    run.extend_from_slice(PACKAGE.as_bytes());
+    run.push(0);
+    let runs: Vec<usize> = bytes
+        .windows(run.len())
+        .enumerate()
+        .filter(|(_, w)| *w == run.as_slice())
+        .map(|(at, _)| at)
+        .collect();
+    assert!(
+        !runs.is_empty(),
+        "the fixture's file holds its package after its id"
+    );
+    for at in runs {
+        bytes[at + run.len() - 2] = b'X';
+    }
+    bytes
+}
+
 /// Whether this process has `file` mapped (Linux only; `None` elsewhere).
 fn mapped(file: &Path) -> Option<bool> {
     if !cfg!(target_os = "linux") {
@@ -143,7 +172,8 @@ fn a_library_refused_after_it_is_opened_stays_open() {
     // refused once it is open. It is never closed: its initialisers ran.
     let dir = folder("opened", &[]);
     let (mut bytes, stale_id) = stale_fixture();
-    bytes.extend_from_slice(&ext::BUILD_ID_BYTES);
+    const RUN: [u8; ext::BUILD_ID_BYTES_LEN + PACKAGE.len() + 1] = ext::plugin_run(PACKAGE);
+    bytes.extend_from_slice(&RUN);
     let file = plugin(&dir, "docxy_ext_opened");
     std::fs::write(&file, bytes).unwrap();
     let got = load(&dir, ext::build_id());
@@ -184,28 +214,41 @@ fn an_identical_copy_is_skipped_as_the_same_library() {
 }
 
 #[test]
-fn two_different_files_with_one_kind_load_twice_each_named() {
-    // Two builds of one plugin (here the fixture and a copy one byte longer):
-    // both are opened; the fixture runs no initialisers of its own, and the
-    // second kind is the suite's to leave out (`ext_kinds`).
-    let dir = folder("twice", &["docxy_ext_a"]);
+fn another_build_of_the_same_plugin_is_refused_before_it_is_opened() {
+    // Two builds of one plugin (here the fixture and a copy one byte longer,
+    // still loadable): opening both would submit its gpui actions twice.
+    let dir = folder("rebuilt", &["docxy_ext_a"]);
     let mut bytes = std::fs::read(fixture()).unwrap();
     bytes.push(0);
-    std::fs::write(plugin(&dir, "docxy_ext_b"), bytes).unwrap();
+    let second = plugin(&dir, "docxy_ext_b");
+    std::fs::write(&second, bytes).unwrap();
+    let got = load(&dir, ext::build_id());
+    let origins: Vec<&str> = got.registered.iter().map(|(f, _)| f.as_str()).collect();
+    assert_eq!(origins, [format!("docxy_ext_a{DLL_SUFFIX}")]);
+    assert_eq!(got.errors.len(), 1, "{:?}", got.errors);
+    let why = format!("the same plugin ({PACKAGE}) as docxy_ext_a{DLL_SUFFIX}");
+    assert!(got.errors[0].contains(&why), "{}", got.errors[0]);
+    assert_eq!(got.files[1].reason.as_deref(), Some(why.as_str()));
+    assert_ne!(mapped(&second), Some(true));
+}
+
+#[test]
+fn another_plugin_with_the_same_kind_loads_and_its_kind_is_left_out() {
+    let dir = folder("samekind", &["docxy_ext_a"]);
+    std::fs::write(plugin(&dir, "docxy_ext_b"), other_plugin()).unwrap();
     let got = load(&dir, ext::build_id());
     assert!(got.errors.is_empty(), "{:?}", got.errors);
-    let origins: Vec<&str> = got.registered.iter().map(|(f, _)| f.as_str()).collect();
-    assert_eq!(
-        origins,
-        [
-            format!("docxy_ext_a{DLL_SUFFIX}"),
-            format!("docxy_ext_b{DLL_SUFFIX}")
-        ]
-    );
     assert!(
         got.files.iter().all(|f| f.kinds == [KIND_ID]),
         "{:?}",
         got.files
+    );
+    let left_out = kinds_left_out(got.registered);
+    assert_eq!(
+        left_out,
+        [format!(
+            "extension tab kind '{KIND_ID}' from plugin docxy_ext_b{DLL_SUFFIX} not loaded: an earlier kind has its id"
+        )]
     );
 }
 

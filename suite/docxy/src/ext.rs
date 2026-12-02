@@ -905,9 +905,35 @@ const fn build_id_bytes() -> [u8; BUILD_ID_BYTES_LEN] {
     out
 }
 
-/// The id inside a [`BUILD_ID_BYTES`] run: past the marker, before the NUL.
-pub fn build_id_in(bytes: &[u8; BUILD_ID_BYTES_LEN]) -> &[u8] {
-    &bytes[BUILD_ID_MARKER.len()..BUILD_ID_BYTES_LEN - 1]
+/// A plugin's run (#2330): [`BUILD_ID_BYTES`] (marker, id, NUL), then the
+/// plugin's package name and a NUL, `N` being [`BUILD_ID_BYTES_LEN`] +
+/// `package.len()` + 1. [`export_plugin!`] keeps it as a `#[used]` static
+/// with the plugin's own `CARGO_PKG_NAME`: the loader refuses a second file
+/// of one package before it opens it.
+///
+/// [`export_plugin!`]: crate::export_plugin
+pub const fn plugin_run<const N: usize>(package: &str) -> [u8; N] {
+    let name = package.as_bytes();
+    assert!(N == BUILD_ID_BYTES_LEN + name.len() + 1);
+    let mut out = [0u8; N];
+    let mut i = 0;
+    while i < BUILD_ID_BYTES_LEN {
+        out[i] = BUILD_ID_BYTES[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < name.len() {
+        out[BUILD_ID_BYTES_LEN + j] = name[j];
+        j += 1;
+    }
+    // The last byte stays 0: the NUL.
+    out
+}
+
+/// The id inside a [`BUILD_ID_BYTES`] or [`plugin_run`] run: past the
+/// marker, before its NUL.
+pub fn build_id_in(run: &[u8]) -> &[u8] {
+    &run[BUILD_ID_MARKER.len()..BUILD_ID_BYTES_LEN - 1]
 }
 
 /// This suite's build id (#2330), which a plugin's must equal.
@@ -926,16 +952,19 @@ macro_rules! export_plugin {
     ($register:path) => {
         /// The build this plugin was made against: a pointer to its bytes,
         /// their length through `len`. The `BUILD_ID_BYTES` this crate was
-        /// compiled with, kept as one run in the library's file, where the
-        /// loader looks for it before it opens the file.
+        /// compiled with, followed by its package name, kept as one run in
+        /// the library's file, where the loader looks for both before it
+        /// opens the file.
         ///
         /// # Safety
         /// `len` points to a writable `usize`.
         #[unsafe(no_mangle)]
         pub unsafe extern "C" fn docxy_ext_build_id_v1(len: *mut usize) -> *const u8 {
+            const PACKAGE: &str = ::core::env!("CARGO_PKG_NAME");
             #[used]
-            static ID: [u8; $crate::ext::BUILD_ID_BYTES_LEN] = $crate::ext::BUILD_ID_BYTES;
-            let id = $crate::ext::build_id_in(&ID);
+            static RUN: [u8; $crate::ext::BUILD_ID_BYTES_LEN + PACKAGE.len() + 1] =
+                $crate::ext::plugin_run(PACKAGE);
+            let id = $crate::ext::build_id_in(&RUN);
             // SAFETY: the caller passes a writable `usize`.
             unsafe { *len = id.len() };
             id.as_ptr()
