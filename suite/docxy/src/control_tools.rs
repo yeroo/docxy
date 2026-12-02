@@ -801,34 +801,57 @@ fn verb_shape(verb: &str) -> bool {
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.' || c == '-')
 }
 
-/// The namespaces an extension mounts, less those left out, and a line
-/// for each left out: a bad or reserved name, one repeated, or a tool
-/// whose verb is malformed, or whose tool name is too long or repeats
-/// another's.
+/// The tests' shorthand for [`validate_namespaces_from`] with every
+/// namespace `main`'s.
+#[cfg(test)]
 pub(crate) fn validate_namespaces(
     namespaces: Vec<ControlNamespace>,
 ) -> (Vec<ControlNamespace>, Vec<String>) {
+    let (kept, errors) =
+        validate_namespaces_from(namespaces.into_iter().map(|n| (None, n)).collect());
+    (kept, errors.into_iter().map(|(_, e)| e).collect())
+}
+
+/// The namespaces an extension mounts, less those left out, and a line
+/// for each left out: a bad or reserved name, one repeated, or a tool
+/// whose verb is malformed, or whose tool name is too long or repeats
+/// another's. Each namespace says where it came from: `None` for the ones
+/// `main` passed, an extension plugin's file name (#2330) for its own, which
+/// the line for one left out names; each line comes with that origin.
+pub(crate) fn validate_namespaces_from(
+    namespaces: Vec<(Option<String>, ControlNamespace)>,
+) -> (Vec<ControlNamespace>, Vec<(Option<String>, String)>) {
     let reserved = reserved_namespaces();
     let mut names: Vec<String> = built_in_tools().into_iter().map(|t| t.name).collect();
     let mut kept: Vec<ControlNamespace> = Vec::new();
     let mut errors = Vec::new();
-    'next: for ns in namespaces {
+    'next: for (origin, ns) in namespaces {
+        let from = origin
+            .as_ref()
+            .map_or_else(String::new, |f| format!(" from plugin {f}"));
         let n = &ns.namespace;
         if !namespace_shape(n) {
-            errors.push(format!(
-                "control namespace '{n}' left out: a namespace is lowercase letters and digits, starting with a letter"
+            errors.push((
+                origin.clone(),
+                format!("control namespace '{n}'{from} left out: a namespace is lowercase letters and digits, starting with a letter"),
             ));
             continue;
         }
         if reserved.contains(n) {
-            errors.push(format!(
-                "control namespace '{n}' left out: the suite's own verbs use that name"
+            errors.push((
+                origin.clone(),
+                format!(
+                    "control namespace '{n}'{from} left out: the suite's own verbs use that name"
+                ),
             ));
             continue;
         }
         if kept.iter().any(|k| &k.namespace == n) {
-            errors.push(format!(
-                "control namespace '{n}' left out: an earlier namespace has that name"
+            errors.push((
+                origin.clone(),
+                format!(
+                    "control namespace '{n}'{from} left out: an earlier namespace has that name"
+                ),
             ));
             continue;
         }
@@ -853,7 +876,10 @@ pub(crate) fn validate_namespaces(
                 }
             };
             if let Some(why) = why {
-                errors.push(format!("control namespace '{n}' left out: {why}"));
+                errors.push((
+                    origin.clone(),
+                    format!("control namespace '{n}'{from} left out: {why}"),
+                ));
                 continue 'next;
             }
         }
@@ -991,13 +1017,13 @@ pub(crate) fn skill_text(tools: &[ToolEntry]) -> String {
 pub(crate) fn agent_mode(
     args: &[std::ffi::OsString],
     root: &Path,
-    mounted: Vec<ControlNamespace>,
+    mounted: Vec<(Option<String>, ControlNamespace)>,
 ) -> Option<i32> {
     let args: Vec<&str> = args.iter().map(|a| a.to_str().unwrap_or("")).collect();
     match args.as_slice() {
         ["--mcp"] => {
-            let (mounted, errors) = validate_namespaces(mounted);
-            for e in errors {
+            let (mounted, errors) = validate_namespaces_from(mounted);
+            for (_, e) in errors {
                 eprintln!("suite: {e}");
             }
             Some(match serve_mcp(root, &mounted) {
@@ -1009,7 +1035,7 @@ pub(crate) fn agent_mode(
             })
         }
         ["install", "skill"] => {
-            let (mounted, _) = validate_namespaces(mounted);
+            let (mounted, _) = validate_namespaces_from(mounted);
             let text = skill_text(&all_tools(&mounted));
             Some(match ctlcore::install_skill("suite", &text) {
                 Ok(summary) => {

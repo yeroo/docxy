@@ -164,6 +164,27 @@ fn namespaces_that_would_clash_or_are_malformed_are_left_out() {
     );
 }
 
+/// #2330: a plugin's namespace that repeats one is left out, the line
+/// naming the plugin's file.
+#[test]
+fn a_plugins_repeated_namespace_is_left_out_naming_its_file() {
+    let fixture = crate::ext_fixture::control_namespace;
+    let (kept, errors) = validate_namespaces_from(vec![
+        (None, fixture()),
+        (Some("docxy_ext_b.so".into()), fixture()),
+    ]);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert_eq!(errors[0].0.as_deref(), Some("docxy_ext_b.so"));
+    assert!(
+        errors[0]
+            .1
+            .contains("'fixture' from plugin docxy_ext_b.so left out"),
+        "{}",
+        errors[0].1
+    );
+}
+
 #[test]
 fn a_mounted_tool_keeps_its_hints_and_gains_tab_and_target() {
     let fixture = crate::ext_fixture::control_namespace();

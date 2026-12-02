@@ -815,6 +815,8 @@ impl Docxy {
                         crate::about::manuals_json(|e| self.help_bundle(e)),
                     ));
                     fields.push(("integration".into(), crate::brand::app_info_json()));
+                    // The extension plugins loaded and skipped (#2330).
+                    fields.push(("extensions".into(), crate::ext_plugins::app_info_json(cx)));
                 }
                 info
             }));

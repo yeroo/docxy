@@ -65,7 +65,9 @@ mod doc_view;
 pub mod ext;
 mod ext_fixture;
 mod ext_kinds;
-mod ext_plugins;
+// Public for the fixture plugin's tests only (#2330); not extension API.
+#[doc(hidden)]
+pub mod ext_plugins;
 mod ext_ribbon;
 mod ext_settings;
 mod field_edit;
@@ -55470,25 +55472,70 @@ pub fn run(extensions: ext::Extensions) {
     if let Some(code) = pdf_view::worker::child_main(&std::env::args_os().collect::<Vec<_>>()) {
         std::process::exit(code);
     }
-    // `--mcp` and `install skill` (#2327): an agent's way in, before the
-    // crash hook, the control server or any window. `--mcp` serves MCP over
-    // stdio for the running suite; it never starts one.
-    let mounted = extensions
-        .as_ref()
-        .map_or_else(Vec::new, |e| e.control.clone());
-    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-    if let Some(code) = control_tools::agent_mode(&args, &config_root(), mounted) {
-        std::process::exit(code);
-    }
     // `--version`: the build block, before the crash hook, the control server or
-    // any window (#1023).
+    // any window (#1023), and before the extension plugins load.
     if harness::parse_args(std::env::args_os().skip(1)).version {
         about::print_version();
         return;
     }
+    // A harness instance: `--harness` or the variable. Decided here, as the
+    // extension plugins' folder depends on it; the gate below still refuses
+    // one aimed at the real config.
+    let want_harness = harness::parse_args(std::env::args_os().skip(1)).harness
+        || harness::env_flag(std::env::var_os(harness::HARNESS_ENV));
+    // Extension plugins from `plugins/` beside the exe (#2330), before the
+    // agent's way in, so `suite --mcp` serves their control namespaces, and
+    // before the App: a library's initialisers (gpui's `actions!` among
+    // them) run when it is opened, and the App reads what they registered
+    // when it starts. What they register comes after what `main` passed.
+    // Said on stderr now (`--mcp` speaks on stdout), and the refusals in the
+    // crash log once it is installed.
+    let mut plugin_errors: Vec<String> = Vec::new();
+    let mut origins = ext_plugins::Origins::default();
+    if let Some(dir) = ext_plugins::folder(want_harness) {
+        let found = ext_plugins::load_dir(&dir, &ext::build_id());
+        for line in &found.loaded {
+            eprintln!("docxy: {line}");
+        }
+        if !found.loaded.is_empty() || !found.errors.is_empty() {
+            eprintln!(
+                "docxy: extension plugins: {} in {:.2} ms",
+                dir.display(),
+                found.elapsed.as_secs_f64() * 1000.0
+            );
+        }
+        plugin_errors = found.errors;
+        if let Some(extensions) = extensions.as_mut() {
+            let (from, merge_errors) = ext_plugins::merge(extensions, found.registered);
+            origins = from;
+            plugin_errors.extend(merge_errors);
+        }
+        ext_plugins::set_files(found.files);
+        for error in &plugin_errors {
+            eprintln!("docxy: {error}");
+        }
+    }
+    // `--mcp` and `install skill` (#2327): an agent's way in, before the
+    // crash hook, the control server or any window. `--mcp` serves MCP over
+    // stdio for the running suite; it never starts one.
+    let mounted = extensions.as_ref().map_or_else(Vec::new, |e| {
+        e.control
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (origins.control.get(i).cloned().flatten(), n.clone()))
+            .collect()
+    });
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if let Some(code) = control_tools::agent_mode(&args, &config_root(), mounted) {
+        std::process::exit(code);
+    }
     // First, before anything can panic: the release build has no console, so
     // a panic's only trace is the crash log (#733).
     crashlog::install(config_root());
+    // The extension plugins refused above, now that there is a crash log.
+    for error in &plugin_errors {
+        crashlog::startup(&config_root(), &format!("docxy: {error}"));
+    }
     // The command line: files to open (e.g. double-clicking a document in
     // Explorer, opened on top of the restored hot-exit session), plus the
     // opt-in `--harness` flag.
@@ -55505,7 +55552,6 @@ pub fn run(extensions: ext::Extensions) {
     // the user's live instance. Both refusals are fatal rather than a silent
     // downgrade: a harness that came up without its socket would leave its
     // driver waiting on a discovery file that is never written.
-    let want_harness = cli.harness || harness::env_flag(std::env::var_os(harness::HARNESS_ENV));
     let ctl = if want_harness {
         let root = match harness::gate(
             std::env::var_os(CONFIG_DIR_ENV).as_deref(),
@@ -55559,32 +55605,6 @@ pub fn run(extensions: ext::Extensions) {
         let msg = format!("docxy: plugin settings: {error}");
         eprintln!("{msg}");
         crashlog::startup(&config_root(), &msg);
-    }
-    // Extension plugins from `plugins/` beside the exe (#2330), after the
-    // harness gate and the crash log, before the App: a library's
-    // initialisers (gpui's `actions!` among them) run when it is opened, and
-    // the App reads what they registered when it starts. Their kinds come
-    // after the ones `main` passed.
-    if let Some(dir) = ext_plugins::folder(want_harness) {
-        let found = ext_plugins::load_dir(&dir, ext::PLUGIN_BUILD_ID);
-        for error in &found.errors {
-            let msg = format!("docxy: {error}");
-            eprintln!("{msg}");
-            crashlog::startup(&config_root(), &msg);
-        }
-        for line in &found.loaded {
-            eprintln!("docxy: {line}");
-        }
-        if !found.loaded.is_empty() || !found.errors.is_empty() {
-            eprintln!(
-                "docxy: extension plugins: {} in {:.2} ms",
-                dir.display(),
-                found.elapsed.as_secs_f64() * 1000.0
-            );
-        }
-        if let Some(extensions) = extensions.as_mut() {
-            extensions.kinds.extend(found.kinds);
-        }
     }
     let (mail, other_kinds) = extensions
         .as_ref()
@@ -55640,7 +55660,7 @@ pub fn run(extensions: ext::Extensions) {
                 }
             }
             // A kind left out is said as a plugin that does not load is.
-            for error in ext::install(cx, extensions) {
+            for error in ext::install(cx, extensions, &origins) {
                 let msg = format!("docxy: {error}");
                 eprintln!("{msg}");
                 crashlog::startup(&config_root(), &msg);

@@ -41,14 +41,16 @@ fn main() {
 
 /// The suite as the runtime its extension plugins link against (#2330).
 ///
-/// `DOCXY_EXT_BUILD_ID`: what a plugin must have been built against to be
-/// loaded, compiled into the plugin through `ext::export_plugin!`. Stage A
-/// of #2330: the package version and the rustc that built it, enough to show
-/// the check; the real id (the docxy and gpui revs) is Stage B's.
+/// `DOCXY_EXT_BUILD_BASE`: the package version and the rustc that built it,
+/// the first part of `ext::BUILD_ID_PARTS` (the commit, through `buildinfo`,
+/// is the rest), which `ext::export_plugin!` compiles into each plugin.
 ///
-/// On Linux the `suite` exe finds `libdocxy_suite.so` beside itself
-/// (`$ORIGIN`), as cargo leaves it in `target/<profile>/` and an installer
-/// puts it next to the exe; libstd comes from the loader path.
+/// The `suite` exe finds the suite library and the toolchain's shared std
+/// beside itself, where cargo leaves the library in `target/<profile>/`,
+/// `scripts/stage-suite-runtime.py` puts std, and the packages put both:
+/// Linux through the `$ORIGIN` rpath; macOS through `@executable_path` and,
+/// in the app, `@executable_path/../Frameworks`. Windows looks beside the
+/// exe first anyway.
 fn plugin_runtime() {
     let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
     let version = std::process::Command::new(rustc)
@@ -59,9 +61,14 @@ fn plugin_runtime() {
         .map(|v| v.trim().to_string())
         .unwrap_or_else(|| "rustc unknown".to_string());
     let pkg = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
-    println!("cargo:rustc-env=DOCXY_EXT_BUILD_ID=docxy-suite {pkg}; {version}");
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
-        println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN");
+    println!("cargo:rustc-env=DOCXY_EXT_BUILD_BASE=docxy-suite {pkg}; {version}");
+    match std::env::var("CARGO_CFG_TARGET_OS").as_deref() {
+        Ok("linux") => println!("cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN"),
+        Ok("macos") => {
+            println!("cargo:rustc-link-arg-bins=-Wl,-rpath,@executable_path");
+            println!("cargo:rustc-link-arg-bins=-Wl,-rpath,@executable_path/../Frameworks");
+        }
+        _ => {}
     }
 }
 
