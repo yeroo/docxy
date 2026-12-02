@@ -30,8 +30,7 @@ use crate::{Act, Control};
 const SNAPSHOT: &str = "../../htmlbundle/web/ribbon-docx.json";
 
 /// How to regenerate the snapshot (also written into it).
-const REGENERATE: &str =
-    "UPDATE_RIBBON_SNAPSHOT=1 cargo test ribbon_export (from suite/)";
+const REGENERATE: &str = "UPDATE_RIBBON_SNAPSHOT=1 cargo test ribbon_export (from suite/)";
 
 struct Export {
     icons: BTreeMap<String, String>,
