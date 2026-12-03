@@ -98,7 +98,7 @@ pub(crate) fn child_main(args: &[OsString]) -> Option<i32> {
 pub(crate) enum Spawn {
     /// A copy of the suite, `<exe> --pdf-worker <file> <ms>`.
     Child,
-    /// [`serve`] on a thread of this process (unit tests, and
+    /// The engine's `serve` on a thread of this process (unit tests, and
     /// `DOCXY_CONVERT_IN_PROCESS=1`): no isolation, the same protocol.
     InProcess,
     /// Any command that ends up serving (the tests' child: the test binary).

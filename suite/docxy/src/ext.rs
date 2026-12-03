@@ -811,7 +811,8 @@ pub struct Extensions {
 
 /// What an extension plugin (#2330) registers: a Rust library in the suite's
 /// `plugins/` folder, opened at start, that calls [`export_plugin!`] with a
-/// `fn(&mut Registrar)`. It takes what [`Extensions`] takes, and the suite
+/// `fn(&mut Registrar)`. It takes what [`Extensions`] takes but the PDF engine
+/// (the host exe's, [`Extensions::pdf`]), and the suite
 /// adds it after what `main` passed: a Mail (only when neither `main` nor an
 /// earlier plugin gave one: a second is left out, said on stderr and in the
 /// crash log), further tab kinds and control namespaces (a repeated id or

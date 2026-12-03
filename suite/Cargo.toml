@@ -50,13 +50,14 @@ gpui-component-assets = { git = "https://github.com/longbridge/gpui-component", 
 [patch.crates-io]
 psm = { git = "https://github.com/rust-lang/stacker", branch = "master" }
 
-# The PDF view's renderer (#2245): `pdfcraft-render` is built against PdfCraft's own
-# patched copies of these crates (its `vendor/`, each patch meant to go upstream;
+# The PDF view's renderer (#2245), in `pdf_engine` (#2337): `pdfcraft-render`
+# is built against PdfCraft's own patched copies of these crates (its `vendor/`, each patch meant to go upstream;
 # lopdf's carries fuzz fixes: predictor row allocations, `/Length` lookup chains,
 # object-stream budgets). Cargo never applies a dependency's `[patch]`, so this
 # table repeats PdfCraft's root `[patch.crates-io]` at the same rev, minus its
 # egui/winit entries (not built here). A bump of the `pdfcraft-render` rev in
-# docxy/Cargo.toml moves every entry with it: compare the two tables.
+# pdf_engine/Cargo.toml (and pdfpages' and docxy's dev-dependencies) moves
+# every entry with it: compare the two tables.
 hayro = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
 hayro-interpret = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
 hayro-syntax = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
@@ -84,7 +85,12 @@ gpui_linux = { path = "vendor/gpui_linux" }
 # over dependencies at 2 still exports 94,563, so it is at 2 too; a one-line
 # rebuild of it takes about as long either way (24 s against 21 s here), a
 # clean build about three times as long. `scripts/check-dylib-exports.py`
-# keeps the count under 60,000 in CI. This also covers gpui (laggy
+# keeps the Windows count (the DLL's own, and Linux's times a measured
+# ratio) within 62,000 in CI (#2337). Every workspace that builds
+# `docxy_suite` needs these same two entries in its root Cargo.toml, with no
+# per-package entry below 2: Cargo reads profiles from the root workspace
+# only, and `docxy/build.rs` refuses the suite crate itself at 0, 1, s or z.
+# This also covers gpui (laggy
 # unoptimized) and the PDF renderer (#2245, 25-40x slower unoptimized, and
 # the tests render the corpus through it), which had entries of their own at
 # 1 and 2. A crate gets an entry of its own only to go higher: a named entry

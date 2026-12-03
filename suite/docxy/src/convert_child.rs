@@ -412,7 +412,7 @@ fn decoded_path(src: &str) -> Option<String> {
 /// (#2257), in what is left of the same [`TIMEOUT`]: the suite waits on its
 /// UI thread, so a retry never makes the wait longer. One that ran out of
 /// time is not retried; the layout step bounds itself
-/// (`pdf_view::convert::Limits`) and falls back in its own child.
+/// (`docxy_pdf_engine::convert::Limits`) and falls back in its own child.
 pub(crate) fn convert(what: What, path: &Path) -> Outcome {
     retrying(what, TIMEOUT, |what, timeout| {
         convert_once(what, path, timeout)

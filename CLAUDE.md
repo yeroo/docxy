@@ -81,7 +81,8 @@ issue number to find its notes.
   print and export as drawn: imposition, the spooler and its test seam,
   PNG and page-range export (#2258); terminal docxy and VS Code: the
   `docxy-pdf` child and `pdfpages.wasm` in a worker, the text fallback,
-  the wasm profile and imports (#2259).
+  the wasm profile and imports (#2259); the engine out of the suite's dylib:
+  `pdf_wire`, `pdf_engine`, `Extensions::pdf`, a host with none (#2337).
 - `docs/claude/html-import.md`: before changing HTML import: tables (#1878), CSS (#1872),
   images (#1880), links (#1879), centring (#1922), in cells (#1930),
   bookmarks, the Hyperlink style, relative links, titles and targets,
@@ -147,7 +148,9 @@ issue number to find its notes.
   through gpui_linux (#2325), extension settings sections, the Enabled
   switch, held session rows and a plugin's settings drawn (#2328), the suite
   library as a Rust dylib, extension plugins from `plugins/`, their build id,
-  `Registrar`, the export cap and its guard, building from `suite/` (#2330).
+  `Registrar`, the export cap and its guard, building from `suite/` (#2330),
+  the guard's Windows ratios, DLLs and `--forbid`, every dependent
+  workspace's dev profile and build.rs's opt-level check (#2337).
 - `docs/claude/ribbon.md`: before changing the ribbon: contributed group launchers
   (#1669), ribbon fit per ribbon (#1020, #1608, #1685, #1763), swatch galleries, their
   sections, More button and KeyTips (#1761, #1762, #1823). A new ribbon command also needs
@@ -346,8 +349,10 @@ What CI runs (`.github/workflows/ci.yml`):
   dylib, #2330) is read only there, never through `--manifest-path`:
   `cargo fmt --all --check`, `cargo clippy --all-targets --locked -- -D warnings`,
   `cargo test --locked` (on Linux under `xvfb-run -a`), then
-  `python3 scripts/check-dylib-exports.py suite/target/debug/libdocxy_suite.so`
-  (under 60,000 exports: Windows caps a DLL at 65,535, LNK1189).
+  `python3 scripts/check-dylib-exports.py suite/target/debug/libdocxy_suite.so
+  --forbid pdfcraft,hayro,lopdf,craft_,winprint,vello` (Windows caps a DLL
+  at 65,535 exports, LNK1189: the Linux count times a measured ratio, or a
+  `.dll`'s own, within 62,000; no PdfCraft in the dylib, #2337).
 - The PDF viewers outside the suite (#2259), in `suite-linux`: terminal docxy against
   the real child, `DOCXY_PDF=$PWD/suite/target/debug/docxy-pdf cargo test -p docxy
   --locked -- --ignored pdf_view::`; the wasm engine, `cargo build --manifest-path
