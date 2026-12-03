@@ -134,11 +134,19 @@ class EstimateTest(unittest.TestCase):
         # #2337: 60,000 on Linux debug was about 66,600 on Windows, over the
         # cap, yet the old guard passed it.
         self.assertEqual(cde.verdict("lib.so", 60_000, "debug")[1], 1)
-        # The measured Windows/Linux debug ratios (1.110 to 1.119) stay under
-        # the guard's: it never passes what Windows refuses.
-        for measured in (1.110, 1.118, 1.119):
-            self.assertGreaterEqual(cde.RATIOS["debug"], measured)
-        self.assertGreaterEqual(cde.RATIOS["release"], 1.012)
+        # The ratios CI measured on the PDF engine's move (#2337, run
+        # 47107299148: Windows DLL over Linux, one commit) stay under the
+        # guard's, so it never passes what Windows refuses; release is
+        # floored at 1.00.
+        self.assertGreaterEqual(cde.RATIOS["debug"], 39_835 / 37_000)
+        self.assertGreaterEqual(cde.RATIOS["release"], 33_730 / 35_995)
+        self.assertGreaterEqual(cde.RATIOS["release"], 1.00)
+        self.assertEqual(cde.RATIOS, {"debug": 1.09, "release": 1.00})
+
+    def test_the_boundaries_are_the_budget_over_each_ratio(self):
+        # floor(62,000 / 1.09) and 62,000 / 1.00.
+        self.assertEqual(self.boundary("debug"), 56_880)
+        self.assertEqual(self.boundary("release"), 62_000)
 
     def test_release_uses_its_own_smaller_ratio(self):
         self.assertLess(cde.RATIOS["release"], cde.RATIOS["debug"])

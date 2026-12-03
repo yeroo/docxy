@@ -14,10 +14,12 @@ that the link fails (LNK1189). This script checks a build against that cap:
   `WINDOWS_BUDGET`, a margin under the cap, so a change that would break the
   Windows link fails on Linux first.
 
-The ratios hold only for the dependency set they were measured on. When a large
-dependency moves into or out of the dylib, measure them again: the Windows DLL's
-count over the same commit's Linux count, per profile, rounded up to 0.01, plus
-0.01. The Windows DLL check (CI's `suite` and `ui-sweep-windows` jobs) is the
+The ratios hold only for the dependency set they were measured on. With the PDF
+stack in the dylib they were debug 1.110-1.119 and release 1.012; with it out
+(#2337, CI run 47107299148 on 47e4ed0e) debug 1.077 and release 0.937. When a
+large dependency moves into or out of the dylib, measure them again from one CI
+run: the Windows DLL's count over the same commit's Linux count, per profile,
+rounded up to 0.01, plus 0.01, and never below 1.00. The Windows DLL check (CI's `suite` and `ui-sweep-windows` jobs) is the
 authoritative gate. The Linux estimate fails early, and serves dependent
 workspaces that build no Windows DLL in CI.
 
@@ -63,13 +65,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-# The Windows count over the Linux count of the same tree (#2337).
-# Measured with the PDF stack in the dylib: debug 1.110 (24e3c408), 1.118 and
-# 1.119 (two dependent workspaces); release 1.012 (24e3c408). Moving the PDF
-# engine out (#2337) takes about 14,700 symbols that both OSes export, which
-# raises the ratio of what is left, so these are provisional and conservative
-# until this PR's Windows CI run measures them.
-RATIOS = {"debug": 1.16, "release": 1.04}
+# The Windows count over the Linux count of the same tree, measured in one CI
+# run (#2337: run 47107299148, commit 47e4ed0e, the PDF engine out of the dylib):
+# - debug: 39,835 on Windows over 37,000 on Linux, 1.0766: 1.08 plus 0.01;
+# - release: 33,730 over 35,995, 0.9371, which the rule makes 0.95. Floored at
+#   1.00: a ratio under 1 would let the Linux count itself pass the budget, and
+#   the ratio moves with the dependency set (release was 1.012 with the PDF
+#   stack inside; debug 1.110, 1.118 and 1.119), so 1.00 costs nothing at 36k.
+# Measure again when a large dependency moves into or out of the dylib.
+RATIOS = {"debug": 1.09, "release": 1.00}
 # The most the Windows DLL may export: 3,535 under the cap.
 WINDOWS_BUDGET = 62_000
 WINDOWS_CAP = 65_535

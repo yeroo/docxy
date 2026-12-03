@@ -1309,16 +1309,20 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
   (LNK1189). At opt-level 0, 1, `s` and `z` rustc shares generic
   instantiations (`share-generics`): each crate exports its instantiations
   of upstream generics, and the dylib re-exports them all.
-  - The measured counts (Linux; Windows in brackets):
+  - The measured counts (the PDF engine out: CI run 47107299148 on
+    47e4ed0e, Linux and Windows from the same run; the rest local):
 
-    | build | exports |
-    |---|---|
-    | old dev profile | 535,485 |
-    | dev, every crate at opt-level 2 | 52,691 (58,460) |
-    | the suite crate alone at 0 | 94,563 |
-    | release | 50,817 (51,448) |
-    | dev, the PDF engine out (#2337) | 37,808 |
-    | release, the PDF engine out | 36,055 |
+    | build | Linux | Windows DLL |
+    |---|---|---|
+    | old dev profile | 535,485 | |
+    | dev, every crate at opt-level 2 | 52,691 | about 58,500 (58,460) |
+    | the suite crate alone at 0 | 94,563 | |
+    | release | 50,817 | 51,448 |
+    | dev, the PDF engine out (#2337) | 37,000 | 39,835 |
+    | release, the PDF engine out | 35,995 | 33,730 |
+
+    A local Linux build counts about 800 more (37,808 and 36,055 here), so
+    a ratio takes both counts from one CI run.
 
   - So `[profile.dev]` and `[profile.dev.package."*"]` are at 2 in
     `suite/Cargo.toml`, which covers gpui and the PDF renderer. A crate gets
@@ -1342,14 +1346,17 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
     - A `.dll` is counted from its PE export directory (the larger of
       `NumberOfFunctions` and `NumberOfNames`, as `dumpbin /exports`).
     - A `.so` or `.dylib` count is multiplied by its profile's ratio
-      (`RATIOS`, debug larger) to estimate Windows. The estimate must stay
+      (`RATIOS`: debug 1.09, release 1.00) to estimate Windows. The estimate must stay
       within 62,000. Linux debug is not a safe proxy without the ratio: the
       Windows debug DLL exports 1.11 to 1.12 times the Linux count (58,460
       against 52,691), so the old 60,000 Linux limit passed builds Windows
       could not link.
-    - The ratios hold only for the dependency set measured. They are set
-      from the Windows CI counts of the commit that moved the PDF engine
-      out, and are measured again when a large dependency moves in or out.
+    - The ratios hold only for the dependency set measured. They come from
+      the run above: debug 39,835 / 37,000 = 1.077, rounded up to 0.01 plus
+      0.01 = 1.09; release 33,730 / 35,995 = 0.937, floored at 1.00, as a
+      ratio under 1 would let the Linux count itself pass the budget. With
+      the PDF stack inside they were 1.110 to 1.119 and 1.012, so they are
+      measured again when a large dependency moves in or out.
     - It fails a library that exports a name from a crate in
       `DEFAULT_FORBID` (PdfCraft and what only it links, held in the script
       alone); `--forbid a,b` replaces that list, `--forbid ''` checks none.

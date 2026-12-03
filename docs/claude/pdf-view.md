@@ -80,6 +80,11 @@ the same renderer for terminal docxy and the VS Code extension (#2259).
   below) is a link arg of the suite package, so it reaches the `suite` exe
   that now links winprint. A dependent's own host exe needs the same two
   args in its build script to start on a Windows without those DLLs.
+  The dylib's link gets them too and warns `LNK4199 ... no imports found`,
+  which is harmless. They stay package-wide (`rustc-link-arg`): Cargo's
+  `-arg-bins` and `-arg-tests` miss the library's own unit-test exe, which
+  links winprint through the engine under `cfg(test)` (checked with
+  `cargo test -v` on a scratch crate).
 
 ## PDF view: the worker child (#2245)
 
