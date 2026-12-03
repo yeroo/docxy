@@ -6,9 +6,12 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
 
 - The suite is a library (package `docxy-suite`, lib `docxy_suite`, still
   rooted at `suite/docxy/src/main.rs`) with `run(ext::Extensions)`; the
-  `suite` binary (`src/bin/suite.rs`) passes `Extensions::default()`, so the public build is
-  unchanged. A build that links an extension calls `run` itself; no
-  extension, edition or private repository is named here.
+  `suite` binary (`src/bin/suite.rs`) passes no extension but its PDF engine
+  (`pdf: Some(docxy_pdf_engine::engine())`, #2337), so the public build is
+  unchanged. A build that links an extension calls `run` itself, and its
+  host exe must pass `docxy_pdf_engine::engine()` too to keep the PDF view
+  (`docs/claude/pdf-view.md`); no extension, edition or private repository
+  is named here.
 - `ext::Extensions::mail` is a factory (`Rc<dyn Fn(&mut App) ->
   Result<Box<dyn TabSurface>, String>>`) for Mail tabs. `Surface::Ext` holds
   the `TabSurface` (`view`, `focus_handle`, `title`, `set_dark`); a Mail tab
@@ -1347,8 +1350,9 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
     - The ratios hold only for the dependency set measured. They are set
       from the Windows CI counts of the commit that moved the PDF engine
       out, and are measured again when a large dependency moves in or out.
-    - `--forbid pdfcraft,hayro,lopdf,craft_,winprint,vello` fails a library
-      that exports one of their names.
+    - It fails a library that exports a name from a crate in
+      `DEFAULT_FORBID` (PdfCraft and what only it links, held in the script
+      alone); `--forbid a,b` replaces that list, `--forbid ''` checks none.
     - CI runs it on the debug and release DLLs (`suite` and
       `ui-sweep-windows`, the authoritative check) and on the Linux debug
       and release libraries (`suite-linux`, `ui-sweep-linux`,

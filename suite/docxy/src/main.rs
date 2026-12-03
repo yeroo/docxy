@@ -55464,8 +55464,10 @@ fn open_docxy_window(
     }
 }
 
-/// Runs the suite: the public `suite` binary passes no extensions; a build
-/// that links an extension (a Mail surface) passes it here.
+/// Runs the suite: the public `suite` binary passes no extension but its PDF
+/// engine; a build that links an extension (a Mail surface) passes it here,
+/// and its host exe passes `docxy_pdf_engine::engine()` as
+/// [`ext::Extensions::pdf`] too, or it has no PDF view (#2337).
 pub fn run(extensions: ext::Extensions) {
     // The PDF engine the host exe links (#2337), before the children: the
     // converting child's PDF and the PDF worker are its.
@@ -55539,6 +55541,11 @@ pub fn run(extensions: ext::Extensions) {
     let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if let Some(code) = control_tools::agent_mode(&args, &config_root(), mounted) {
         std::process::exit(code);
+    }
+    // A host that passed no PDF engine (#2337): said once, by the suite
+    // itself, never by its children, `--version`, `--mcp` or `install skill`.
+    if pdf_view::engine().is_none() {
+        eprintln!("docxy: {}", pdf_view::NO_ENGINE);
     }
     // First, before anything can panic: the release build has no console, so
     // a panic's only trace is the crash log (#733).

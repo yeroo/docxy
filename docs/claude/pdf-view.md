@@ -57,20 +57,25 @@ the same renderer for terminal docxy and the VS Code extension (#2259).
   the children's dispatch, and the suite reaches PdfCraft only through
   `pdf_view::engine()`. The `suite` bin does; **a dependent's host exe must
   too**, with `docxy-pdf-engine` at the same rev as `docxy-suite`. One that
-  passes none still runs: `run` says so once on stderr, a PDF tab is a failed
+  passes none still runs: `run` says so once on stderr (after the children's
+  dispatch, `--version`, `--mcp` and `install skill`, so a child never
+  prints it), a PDF tab is a failed
   tab saying "this build has no PDF engine" (`NO_ENGINE`), no worker starts,
   a `--pdf-worker` child asked for anyway exits 2 (never a window), and a
   PDF conversion is the text importer's.
 - The library names `docxy_pdf_engine` only under `cfg(test)`
   (`pdf_view::engine()` answers the real one in unit tests;
   `without_engine` turns it off). rustc links a crate into the dylib only
-  when it is named, and CI's `check-dylib-exports.py --forbid
-  pdfcraft,hayro,lopdf,craft_,winprint,vello` fails a library that exports
-  one of their names. The suite's tests reach PdfCraft through dev-only
+  when it is named, and `check-dylib-exports.py` fails a library that
+  exports a name from one of the crates in its `DEFAULT_FORBID` (PdfCraft
+  and what only it links). The suite's tests reach PdfCraft through dev-only
   dependencies.
-- `pdf_view/convert_tests.rs` stays in the suite: it checks the conversion
-  as the tab saves it (`doc_to_docx_styled`). The engine items it reaches
-  are `#[doc(hidden)] pub`.
+- `pdf_view/convert_tests.rs` stays in the suite: it checks the corpus
+  conversions as the tab saves them (`doc_to_docx_styled`), through the
+  engine's public `convert::layout`. The conversion's own checks (fallbacks,
+  code colours, text-box twins) are the engine's (`convert/tests.rs`). Only
+  `run` (the worker tests' child) and `straight_bgra` (the form tests'
+  reference pixels) are public for the suite's tests beyond that.
 - Windows: `suite/docxy/build.rs`'s `/DELAYLOAD` of the print DLLs (#2258,
   below) is a link arg of the suite package, so it reaches the `suite` exe
   that now links winprint. A dependent's own host exe needs the same two

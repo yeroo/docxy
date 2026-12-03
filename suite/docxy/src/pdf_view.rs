@@ -38,14 +38,12 @@ static ENGINE: std::sync::OnceLock<&'static dyn docxy_pdf_wire::PdfEngine> =
 pub(crate) const NO_ENGINE: &str =
     "this build has no PDF engine: its host passes none in ext::Extensions::pdf";
 
-/// Keep the engine `run` was given, and say on stderr once when there is
-/// none: such a build has no PDF view.
+/// Keep the engine `run` was given. Silent: `run` says when there is none,
+/// once, and only in the suite itself (a child's last stderr line can be
+/// its failure's reason).
 pub(crate) fn install_engine(engine: Option<&'static dyn docxy_pdf_wire::PdfEngine>) {
-    match engine {
-        Some(e) => {
-            let _ = ENGINE.set(e);
-        }
-        None => eprintln!("docxy: {NO_ENGINE}"),
+    if let Some(e) = engine {
+        let _ = ENGINE.set(e);
     }
 }
 
