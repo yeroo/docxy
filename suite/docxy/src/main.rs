@@ -25,6 +25,10 @@ mod accent;
 mod balloons;
 mod brand;
 mod close;
+// build.rs's opt-level guard (#2337), tested here.
+#[cfg(test)]
+#[path = "../build/opt_level.rs"]
+mod build_opt_level;
 #[cfg(test)]
 mod comment_tests;
 mod control;

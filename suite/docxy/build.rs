@@ -1,10 +1,26 @@
 //! Build script: on Windows, compile `docxy.rc` so the app icon
 //! (`assets/docxy.ico`) is embedded into `suite.exe` — giving it a proper icon
 //! in Explorer, the taskbar, and Alt-Tab. With the `html-export` feature it
-//! also builds the docxwasm engine that editable-HTML export embeds.
+//! also builds the docxwasm engine that editable-HTML export embeds. It
+//! refuses an opt-level at which the suite's dylib would export too many
+//! symbols for Windows (#2337, `build/opt_level.rs`).
+
+#[path = "build/opt_level.rs"]
+mod opt_level;
+
 fn main() {
     println!("cargo:rerun-if-changed=docxy.rc");
     println!("cargo:rerun-if-changed=assets/docxy.ico");
+    println!("cargo:rerun-if-changed=build/opt_level.rs");
+
+    // The profile building this package, its own entries applied (#2337).
+    if let Some(why) = std::env::var("OPT_LEVEL")
+        .ok()
+        .as_deref()
+        .and_then(opt_level::refusal)
+    {
+        panic!("{why}");
+    }
 
     // With `html-export`, embed the docxwasm engine new editable-HTML bundles
     // carry (htmlbundle::engine_build; the root workspace is two levels up).
