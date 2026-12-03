@@ -145,24 +145,6 @@ fn the_hidden_flag_is_only_taken_in_first_place() {
 }
 
 #[test]
-fn pixels_go_over_as_straight_bgra() {
-    // Opaque: red and blue swap.
-    assert_eq!(
-        docxy_pdf_engine::straight_bgra(&[10, 20, 30, 255]),
-        vec![30, 20, 10, 255]
-    );
-    // Half covered: un-premultiplied.
-    assert_eq!(
-        docxy_pdf_engine::straight_bgra(&[50, 0, 100, 128]),
-        vec![199, 0, 100, 128]
-    );
-    assert_eq!(
-        docxy_pdf_engine::straight_bgra(&[0, 0, 0, 0]),
-        vec![0, 0, 0, 0]
-    );
-}
-
-#[test]
 fn a_child_answers_info_pixels_and_text() {
     let mut w = child_worker("source", None, LONG, LONG);
     let Answer::Info(m) = w.ask(&Op::Info) else {

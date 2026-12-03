@@ -198,7 +198,7 @@ fn select_pages(count: usize, range: &str, labels: &[String]) -> Result<Vec<usiz
 
 /// The child's side: when the command line asks for a worker, serve and
 /// return the exit code. Called first thing in `run`.
-pub fn child_main(args: &[OsString]) -> Option<i32> {
+fn child_main(args: &[OsString]) -> Option<i32> {
     if args.get(1).and_then(|a| a.to_str()) != Some(FLAG) {
         return None;
     }
@@ -214,6 +214,9 @@ pub fn child_main(args: &[OsString]) -> Option<i32> {
     Some(run(Path::new(path), timeout, |_| {}))
 }
 
+/// Public for the suite's worker tests, whose child (the test binary) runs
+/// it with a misbehaving `before`.
+///
 /// Serve `path` on this process's stdin and stdout, under a watchdog that
 /// ends the process when one request runs past twice its own timeout
 /// ([`Op::timeout`] of `timeout`). `before`
@@ -236,7 +239,7 @@ pub fn run(path: &Path, timeout: Duration, before: impl FnMut(&Op)) -> i32 {
 /// and how long it may run before the watchdog ends the child: twice its
 /// own timeout ([`Op::timeout`], #2258), from the child's `timeout`.
 #[derive(Default)]
-pub struct Busy {
+struct Busy {
     since: AtomicU64,
     limit_ms: AtomicU64,
     base: std::sync::OnceLock<Instant>,
@@ -250,7 +253,7 @@ impl Busy {
         base.elapsed().as_millis() as u64 + 1
     }
 
-    pub fn new(timeout: Duration) -> Busy {
+    fn new(timeout: Duration) -> Busy {
         Busy {
             timeout,
             ..Busy::default()
@@ -301,7 +304,7 @@ fn watchdog(busy: Arc<Busy>, limit: Duration) {
 /// Answer requests from `input` on `output` until `input` ends: the hello
 /// line first, then one answer per request. A file that could not be read
 /// answers every request with why.
-pub fn serve(
+fn serve(
     bytes: Result<Arc<Vec<u8>>, String>,
     mut input: impl BufRead,
     mut output: impl Write,
@@ -409,6 +412,9 @@ fn flatten(items: &[pdfcraft_render::OutlineItem], depth: usize, out: &mut Vec<B
     }
 }
 
+/// Public for the suite's form tests, which compare PdfCraft's own drawing
+/// of a page with the worker's pixels.
+///
 /// Premultiplied RGBA (the renderer's) as straight BGRA (gpui's images).
 /// Pages are drawn over white, so alpha is 255 and only red and blue swap;
 /// a pixel with less is un-premultiplied too.
@@ -417,7 +423,7 @@ pub fn straight_bgra(rgba: &[u8]) -> Vec<u8> {
 }
 
 /// Premultiplied RGBA as straight RGBA, as a PNG takes it (#2258).
-pub fn straight_rgba(rgba: &[u8]) -> Vec<u8> {
+pub(crate) fn straight_rgba(rgba: &[u8]) -> Vec<u8> {
     straight::<false>(rgba)
 }
 
@@ -483,4 +489,18 @@ fn page_text(w: TextWire) -> Result<PageText, String> {
         space_before: w.space_before,
         truncated: w.truncated,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pixels_go_over_as_straight_bgra() {
+        // Opaque: red and blue swap.
+        assert_eq!(straight_bgra(&[10, 20, 30, 255]), vec![30, 20, 10, 255]);
+        // Half covered: un-premultiplied.
+        assert_eq!(straight_bgra(&[50, 0, 100, 128]), vec![199, 0, 100, 128]);
+        assert_eq!(straight_bgra(&[0, 0, 0, 0]), vec![0, 0, 0, 0]);
+    }
 }
