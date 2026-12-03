@@ -1,12 +1,17 @@
-//! Convert to editable document with the layout (#2257), on the corpus:
+//! Convert to editable document with the layout (#2257, the PDF engine's
+//! `convert`), on the corpus:
 //! `convert.pdf` (made for it: running header and footer, a picture between
 //! paragraphs, a ruled table, a heading over two columns, base-14 fonts, a
 //! red word) and the cairo files `columns.pdf` and `scanned.pdf`.
 
-use super::*;
+use crate::convert_child::{ConvertedDoc, Docx};
 use crate::pdf_view::tests::{ENCRYPTED, UNREADABLE, corpus_path, user_password};
-use docxcore::model::{Document, PageGeom};
+// The conversion is the PDF engine's (#2337); these tests check it as the
+// tab saves it, which is this library's.
+use docxcore::model::{Block, Document, Inline, PageGeom, RunProps};
 use docxcore::package::Package;
+use docxy_pdf_engine::convert::*;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{Duration, Instant};
 
 fn corpus(name: &str) -> Vec<u8> {

@@ -212,6 +212,7 @@ fn extensions() -> Extensions {
         )),
         kinds: vec![notes],
         control: vec![notes_control],
+        ..Default::default()
     }
 }
 

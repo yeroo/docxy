@@ -1,5 +1,5 @@
 //! Convert to editable document with the PDF's layout (#2257), in the
-//! converting child (`convert_child`, `--convert-import pdf`).
+//! suite's converting child (its `convert_child`, `--convert-import pdf`).
 //!
 //! PdfCraft does most of it: `pdfcraft-edit` reads each page's paragraphs,
 //! pictures, ruled lines and background, `pdfcraft-create` gives a
@@ -24,9 +24,9 @@
 //! text, no picture), the text importer (`docxcore::import::import_pdf`,
 //! #951) converts it as before.
 
-use crate::convert_child::ConvertedDoc;
 use docxcore::model::{Block, Inline, RunProps};
 use docxcore::sect::{Columns, SectionSetup, SectionStart};
+use docxy_pdf_wire::ConvertedDoc;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -41,40 +41,40 @@ mod running;
 /// `inspect`, at every page, before each picture, and before the export.
 /// Reading is the step's slow part and grows with the pages (in release on
 /// a 2026 laptop, 300 pages of text 0.5 s, 600 pages 1.6 s).
-pub(crate) const READ_TIME: Duration = Duration::from_secs(8);
+pub const READ_TIME: Duration = Duration::from_secs(8);
 /// When, from the step's start, the export and its loading must be done:
 /// checked after each. [`MAX_LAYOUT_BLOCKS`] keeps that work to about 2.5 s
 /// (measured below), so a step that read until [`READ_TIME`] still ends
 /// before it, and a step that does not leaves the text importer 8 of the
-/// child's 20 s ([`crate::convert_child::TIMEOUT`]).
-pub(crate) const DONE_TIME: Duration = Duration::from_secs(12);
+/// child's 20 s ([`docxy_pdf_wire::TIMEOUT`]).
+pub const DONE_TIME: Duration = Duration::from_secs(12);
 /// The most text blocks the layout step converts; past it the text
 /// importer converts the file with all the time left. The export and the
 /// load after it grow with the blocks: 86,700 blocks (300 pages of table
 /// cells) took 0.3 s to export, 7.0 s to load and 0.6 s to save in release,
 /// about 0.1 ms a block in all, so 20,000 take about 2.3 s (and the suite
 /// loads the result again).
-pub(crate) const MAX_LAYOUT_BLOCKS: usize = 20_000;
+pub const MAX_LAYOUT_BLOCKS: usize = 20_000;
 
 /// What the layout step says past its time ([`READ_TIME`], [`DONE_TIME`]).
-pub(crate) const LAYOUT_TOO_LONG: &str = "the layout conversion took too long";
+pub const LAYOUT_TOO_LONG: &str = "the layout conversion took too long";
 /// What it says past [`MAX_LAYOUT_BLOCKS`].
-pub(crate) const LAYOUT_TOO_BIG: &str = "the PDF has too much text for the layout conversion";
+pub const LAYOUT_TOO_BIG: &str = "the PDF has too much text for the layout conversion";
 
 /// The bounds of one layout step.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Limits {
+pub struct Limits {
     /// Reading pages ends here ([`READ_TIME`]).
-    pub(crate) read: Instant,
+    pub read: Instant,
     /// The export and its loading end here ([`DONE_TIME`]).
-    pub(crate) done: Instant,
+    pub done: Instant,
     /// At most this many blocks ([`MAX_LAYOUT_BLOCKS`]).
-    pub(crate) blocks: usize,
+    pub blocks: usize,
 }
 
 impl Limits {
     /// The limits of a step starting at `start`.
-    pub(crate) fn from(start: Instant) -> Limits {
+    pub fn from(start: Instant) -> Limits {
         Limits {
             read: start + READ_TIME,
             done: start + DONE_TIME,
@@ -85,14 +85,15 @@ impl Limits {
 
 /// The most blocks that can get a code colour: every 24-bit colour but
 /// black; more than [`MAX_LAYOUT_BLOCKS`] never come this far.
-const MAX_CODES: usize = (1 << 24) - 1;
+#[doc(hidden)]
+pub const MAX_CODES: usize = (1 << 24) - 1;
 const _: () = assert!(MAX_LAYOUT_BLOCKS <= MAX_CODES);
 
 /// A block's source facts the export has no field for.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Source {
-    pub(crate) base_font: String,
-    pub(crate) color: [f64; 3],
+pub struct Source {
+    pub base_font: String,
+    pub color: [f64; 3],
 }
 
 /// What a code colour stands for.
@@ -106,21 +107,21 @@ struct Coded {
 
 /// The PDF as read for the export: its pages, each block's source beside
 /// it, and its title.
-pub(crate) struct Read {
-    pub(crate) pages: Vec<pdfcraft_export::Page>,
-    pub(crate) sources: Vec<Vec<Source>>,
-    pub(crate) title: String,
+pub struct Read {
+    pub pages: Vec<pdfcraft_export::Page>,
+    pub sources: Vec<Vec<Source>>,
+    pub title: String,
 }
 
 /// Convert `bytes` with the layout, or as the text importer does when that
 /// fails.
-pub(crate) fn convert(bytes: &[u8]) -> Result<ConvertedDoc, String> {
+pub fn convert(bytes: &[u8]) -> Result<ConvertedDoc, String> {
     convert_with(bytes, layout)
 }
 
 /// [`convert`] with the layout step `craft` (tests pass one that fails or
 /// panics): its document, or else the text importer's result.
-pub(crate) fn convert_with(
+pub fn convert_with(
     bytes: &[u8],
     craft: impl FnOnce(&[u8]) -> Result<Option<ConvertedDoc>, String>,
 ) -> Result<ConvertedDoc, String> {
@@ -132,7 +133,7 @@ pub(crate) fn convert_with(
 
 /// The PDF converted with its layout within [`Limits`] from now; `Ok(None)`
 /// when it keeps nothing.
-pub(crate) fn layout(bytes: &[u8]) -> Result<Option<ConvertedDoc>, String> {
+pub fn layout(bytes: &[u8]) -> Result<Option<ConvertedDoc>, String> {
     layout_within(bytes, Limits::from(Instant::now()))
 }
 
@@ -146,7 +147,7 @@ fn on_time(deadline: Instant) -> Result<(), String> {
 }
 
 /// [`layout`] within `limits`.
-pub(crate) fn layout_within(bytes: &[u8], limits: Limits) -> Result<Option<ConvertedDoc>, String> {
+pub fn layout_within(bytes: &[u8], limits: Limits) -> Result<Option<ConvertedDoc>, String> {
     let Read {
         mut pages,
         mut sources,
@@ -241,7 +242,7 @@ pub(crate) fn layout_within(bytes: &[u8], limits: Limits) -> Result<Option<Conve
 /// Pictures stay within `docxcore`'s HTML import budgets (`html_image`),
 /// as the suite holds the converted document; past `limits.read` or
 /// `limits.blocks`, an error.
-pub(crate) fn read_pages(bytes: &[u8], limits: Limits) -> Result<Read, String> {
+pub fn read_pages(bytes: &[u8], limits: Limits) -> Result<Read, String> {
     use docxcore::import::html_image::{MAX_IMAGE_BYTES, MAX_MEDIA_BYTES};
     let bytes = Arc::new(bytes.to_vec());
     let cos = pdfcraft_cos::Document::open_with_password(bytes.clone(), None)
@@ -371,7 +372,7 @@ fn display_unit(page: &pdfcraft_render::PageInfo) -> f64 {
 
 /// Bold and italic as a font's name says them (`Arial-BoldItalicMT`):
 /// `pdfcraft-engine`'s `weight_and_slant`, which is not public.
-pub(crate) fn weight_and_slant(base_font: &str) -> (bool, bool) {
+pub fn weight_and_slant(base_font: &str) -> (bool, bool) {
     let f = base_font.to_ascii_lowercase();
     (
         f.contains("bold") || f.contains("black") || f.contains("heavy"),
@@ -391,18 +392,21 @@ fn rgb8(c: [f64; 3]) -> [u8; 3] {
 }
 
 /// The colour as `RRGGBB`, `None` for black.
-fn hex(c: [f64; 3]) -> Option<String> {
+#[doc(hidden)]
+pub fn hex(c: [f64; 3]) -> Option<String> {
     let [r, g, b] = rgb8(c);
     (r | g | b != 0).then(|| format!("{r:02X}{g:02X}{b:02X}"))
 }
 
 /// Code colour `k` (from 1): its 24 bits as the colour's components.
-fn code_color(k: usize) -> [f64; 3] {
+#[doc(hidden)]
+pub fn code_color(k: usize) -> [f64; 3] {
     [16, 8, 0].map(|s| ((k >> s) & 0xFF) as f64 / 255.0)
 }
 
 /// The code colour `RRGGBB` stands for, if it is one of `n`.
-fn code_of(color: &str, n: usize) -> Option<usize> {
+#[doc(hidden)]
+pub fn code_of(color: &str, n: usize) -> Option<usize> {
     let k = usize::from_str_radix(color, 16).ok()?;
     (color.len() == 6 && (1..=n).contains(&k)).then_some(k)
 }
@@ -472,7 +476,8 @@ fn map_inlines(items: &mut [Inline], table: &[Coded]) {
 /// The `w:txbxContent` copies in a text box's XML that are byte for byte
 /// the first one, the first included (the inner ranges); none when one has
 /// another nested in it.
-fn twin_copies(raw: &str) -> Vec<Range<usize>> {
+#[doc(hidden)]
+pub fn twin_copies(raw: &str) -> Vec<Range<usize>> {
     const OPEN: &str = "<w:txbxContent>";
     const CLOSE: &str = "</w:txbxContent>";
     let mut inners = Vec::new();
@@ -599,7 +604,8 @@ fn sections(
 /// `pdfcraft_export`'s `level` decides it (not public): 1 at 1.6 times the
 /// body, 2 at 1.25 times or a short bold line at least the body's size that
 /// ends no sentence; only for text under 200 bytes.
-fn heading_level(size: f64, bold: bool, text: &str, body: f64) -> u8 {
+#[doc(hidden)]
+pub fn heading_level(size: f64, bold: bool, text: &str, body: f64) -> u8 {
     let text = text.trim();
     let short = text.len() < 200;
     if short && size >= body * 1.6 {
@@ -630,7 +636,10 @@ fn add_running(
             .cloned()
             .unwrap_or_else(running::RunLook::plain)
     };
-    pkg.ensure_styles(&[crate::hf::style_id(true), crate::hf::style_id(false)]);
+    pkg.ensure_styles(&[
+        docxy_pdf_wire::style_id(true),
+        docxy_pdf_wire::style_id(false),
+    ]);
     let mut refs = Vec::new();
     for (lines, is_header) in [(&r.header, true), (&r.footer, false)] {
         if lines.is_empty() {
@@ -642,7 +651,7 @@ fn add_running(
         }
         if r.title_page {
             if let Some((rid, _)) =
-                pkg.create_hf_part(is_header, &crate::hf::empty_content(is_header))
+                pkg.create_hf_part(is_header, &docxy_pdf_wire::empty_content(is_header))
             {
                 refs.push((is_header, "first", rid));
             }
@@ -661,6 +670,3 @@ fn add_running(
         *first = docxcore::sect::set_flag(first, "w:titlePg", true);
     }
 }
-
-#[cfg(test)]
-mod tests;

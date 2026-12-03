@@ -5,7 +5,9 @@
 //! printers. Nothing here reads the PDF: a typed range is parsed against
 //! the page count and labels `info` gave, and the job goes to the worker
 //! child, which lays the sheets out from the page as drawn and spools them
-//! (`worker/doc.rs`).
+//! (`docxy-pdf-engine`'s `doc.rs`). The printers, papers and page ranges
+//! are PdfCraft's, through the PDF engine (#2337): a dialog here is only
+//! ever opened from a PDF tab, which a build with no engine never has.
 //!
 //! The printers are listed on a thread of their own before the dialog
 //! opens (`lpstat` and the queue's PPD on CUPS take a while), never on the
@@ -52,46 +54,22 @@ pub(crate) const MAX_COPIES: u32 = 999;
 /// The custom scale's bounds, percent.
 pub(crate) const MIN_SCALE: f64 = 1.;
 pub(crate) const MAX_SCALE: f64 = 1000.;
+/// US Letter in points: the paper of a job whose dialog had no papers.
+const LETTER: (f64, f64) = (612., 792.);
 
 /// A printer as the dialog offers it.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct PrinterInfo {
-    /// What the spooler knows it by (`lp -d`).
-    pub name: String,
-    /// What the list shows: the printer's own description and its name
-    /// when they differ (a CUPS queue cannot hold dots or spaces).
-    pub shown: String,
-    pub default: bool,
-    /// Its default paper, as an index into `pdfcraft_print::PAPERS`, when the
-    /// spooler says and it is one of them.
-    pub paper: Option<usize>,
-}
+pub(crate) use docxy_pdf_wire::PrinterInfo;
 
 /// The system's printers, the default first, each with its default paper:
-/// `lpstat` and the queues' PPDs on CUPS, `EnumPrinters` on Windows. Slow:
-/// called on a thread of its own.
+/// `lpstat` and the queues' PPDs on CUPS, `EnumPrinters` on Windows (the
+/// engine's). Slow: called on a thread of its own.
 pub(crate) fn discover() -> Vec<PrinterInfo> {
-    let printers = pdfcraft_print::spool::printers();
-    let mut out: Vec<PrinterInfo> = printers
-        .into_iter()
-        .map(|p| {
-            let paper = pdfcraft_print::printer_default_paper(&p.name)
-                .and_then(|(_, size)| pdfcraft_print::matching_paper(size));
-            let shown = if p.description.trim().is_empty() || p.description == p.name {
-                p.name.clone()
-            } else {
-                format!("{} ({})", p.description, p.name)
-            };
-            PrinterInfo {
-                name: p.name,
-                shown,
-                default: p.default,
-                paper,
-            }
-        })
-        .collect();
-    out.sort_by_key(|p| !p.default);
-    out
+    super::engine().map_or_else(Vec::new, |e| e.printers())
+}
+
+/// The papers the Print dialog offers (the engine's; none without one).
+pub(crate) fn papers() -> &'static [(&'static str, (f64, f64))] {
+    super::engine().map_or(&[], |e| e.papers())
 }
 
 /// A harness instance's printers (#2258): two made-up ones, the first the
@@ -125,8 +103,8 @@ pub(crate) fn starting_paper(
     printer
         .and_then(|p| p.paper)
         .or_else(|| {
-            first_page
-                .and_then(|(w, h)| pdfcraft_print::matching_paper((f64::from(w), f64::from(h))))
+            let (w, h) = first_page?;
+            super::engine()?.matching_paper((f64::from(w), f64::from(h)))
         })
         .unwrap_or(0)
 }
@@ -251,7 +229,7 @@ pub(crate) fn print_dialog(facts: &ViewFacts, printers: &[PrinterInfo]) -> Dialo
         printers.iter().map(|p| p.shown.clone()).collect()
     };
     let default = printers.iter().position(|p| p.default).unwrap_or(0);
-    let papers: Vec<&str> = pdfcraft_print::PAPERS.iter().map(|(n, _)| *n).collect();
+    let papers: Vec<&str> = papers().iter().map(|(n, _)| *n).collect();
     let paper = starting_paper(printers.get(default), facts.first_page);
     let [pages, range] = page_controls();
     let controls = vec![
@@ -362,21 +340,9 @@ pub(crate) fn chosen_pages(d: &Dialog, facts: &ViewFacts) -> Result<Vec<usize>, 
 
 /// `range` of a document of `count` pages labelled `labels`.
 pub(crate) fn select(count: usize, range: &str, labels: &[String]) -> Result<Vec<usize>, String> {
-    pdfcraft_print::select_pages(
-        count,
-        Some(range),
-        labels,
-        pdfcraft_print::range::Subset::All,
-        false,
-    )
-    .map_err(|e| e.said(&pdfcraft_print::in_english))
-    .and_then(|p| {
-        if p.is_empty() {
-            Err(pdfcraft_print::PrintError::NoPages.said(&pdfcraft_print::in_english))
-        } else {
-            Ok(p)
-        }
-    })
+    super::engine()
+        .ok_or_else(|| super::NO_ENGINE.to_string())?
+        .select_pages(count, range, labels)
 }
 
 /// The Print dialog's choices as a job for the worker, or why OK refuses
@@ -415,10 +381,11 @@ pub(crate) fn print_job(
             Sizing::Custom { percent }
         }
     };
-    let (paper_name, paper) = pdfcraft_print::PAPERS
+    let papers = papers();
+    let (paper_name, paper) = papers
         .get(choice_of(d, "paper"))
         .map(|(n, s)| (Some(n.to_string()), *s))
-        .unwrap_or((None, pdfcraft_print::PAPERS[0].1));
+        .unwrap_or((None, papers.first().map_or(LETTER, |p| p.1)));
     Ok(PrintJob {
         pages,
         paper_name,

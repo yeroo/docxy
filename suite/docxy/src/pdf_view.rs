@@ -10,7 +10,6 @@
 
 use ctlcore::json::Json;
 use gpui::{RenderImage, ScrollHandle};
-use pdfcraft_render::PageText;
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
@@ -21,13 +20,65 @@ use worker::{
     PageMeta, Secret,
 };
 
-pub(crate) mod convert;
 pub(crate) mod form;
 pub(crate) mod host;
 pub(crate) mod output;
 pub(crate) mod print;
 pub(crate) mod render;
 pub(crate) mod worker;
+
+/// A page's text (#2337): PdfCraft's, behind the engine.
+pub(crate) type PageText = dyn docxy_pdf_wire::PdfText;
+
+/// The PDF engine the host exe passed (`ext::Extensions::pdf`, #2337).
+static ENGINE: std::sync::OnceLock<&'static dyn docxy_pdf_wire::PdfEngine> =
+    std::sync::OnceLock::new();
+
+/// What a PDF tab says in a build whose host passed no PDF engine.
+pub(crate) const NO_ENGINE: &str =
+    "this build has no PDF engine: its host passes none in ext::Extensions::pdf";
+
+/// Keep the engine `run` was given, and say on stderr once when there is
+/// none: such a build has no PDF view.
+pub(crate) fn install_engine(engine: Option<&'static dyn docxy_pdf_wire::PdfEngine>) {
+    match engine {
+        Some(e) => {
+            let _ = ENGINE.set(e);
+        }
+        None => eprintln!("docxy: {NO_ENGINE}"),
+    }
+}
+
+/// The PDF engine, if the host passed one. The suite's unit tests use the
+/// real one (the library itself never names `docxy_pdf_engine`, which keeps
+/// PdfCraft out of its dylib); [`without_engine`] turns it off for a test.
+pub(crate) fn engine() -> Option<&'static dyn docxy_pdf_wire::PdfEngine> {
+    #[cfg(test)]
+    if NO_ENGINE_HERE.with(Cell::get) {
+        return None;
+    }
+    if let Some(e) = ENGINE.get() {
+        return Some(*e);
+    }
+    #[cfg(test)]
+    return Some(docxy_pdf_engine::engine());
+    #[cfg(not(test))]
+    None
+}
+
+#[cfg(test)]
+thread_local! {
+    static NO_ENGINE_HERE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// `f` as in a build with no PDF engine, on this thread (tests).
+#[cfg(test)]
+pub(crate) fn without_engine<R>(f: impl FnOnce() -> R) -> R {
+    NO_ENGINE_HERE.with(|c| c.set(true));
+    let r = f();
+    NO_ENGINE_HERE.with(|c| c.set(false));
+    r
+}
 
 /// Logical pixels per point at 100 %: a page shows at its printed size.
 pub(crate) const PX_PER_PT: f32 = 96. / 72.;
@@ -526,6 +577,10 @@ impl PdfView {
     /// no PDF the view can show. An encrypted file that needs a password is
     /// a view with its prompt ([`PdfView::lock`], #2256).
     pub(crate) fn open(path: &Path, spawn: worker::Spawn) -> Result<PdfView, String> {
+        // A build whose host passed no PDF engine reads no PDF (#2337).
+        if engine().is_none() {
+            return Err(NO_ENGINE.into());
+        }
         let mut w = worker::Worker::new(path, spawn, worker::TIMEOUT);
         match w.ask(&Op::Info) {
             Answer::Info(meta) => Ok(PdfView::new(path, meta, Some(Engine::new(w)))),
@@ -1137,7 +1192,7 @@ impl PdfView {
         for p in a.page..=b.page.min(self.page_count().saturating_sub(1)) {
             match &self.texts[p] {
                 Some(t) => {
-                    if let Some(r) = sel.on_page(p, t.glyphs.len()) {
+                    if let Some(r) = sel.on_page(p, t.len()) {
                         parts.push(t.text_of(r));
                     }
                 }
@@ -1317,7 +1372,7 @@ impl PdfView {
         let mut short: Vec<usize> = (0..self.page_count())
             .filter(|p| {
                 self.text_failed.contains_key(p)
-                    || self.texts[*p].as_ref().is_some_and(|t| t.truncated)
+                    || self.texts[*p].as_ref().is_some_and(|t| t.truncated())
             })
             .collect();
         short.sort_unstable();
@@ -1425,7 +1480,7 @@ impl PdfView {
                     (
                         "text",
                         match (&self.texts[i], self.text_failed.get(&i)) {
-                            (Some(t), _) if t.truncated => s("incomplete"),
+                            (Some(t), _) if t.truncated() => s("incomplete"),
                             (Some(_), _) => s("read"),
                             (None, Some(why)) => s(&format!("failed: {why}")),
                             (None, None) => s("pending"),
@@ -1661,6 +1716,8 @@ pub(crate) fn image_of(r: worker::Raster) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
 }
 
+#[cfg(test)]
+mod convert_tests;
 #[cfg(test)]
 pub(crate) mod form_tests;
 #[cfg(test)]

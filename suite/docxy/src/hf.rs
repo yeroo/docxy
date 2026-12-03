@@ -133,18 +133,9 @@ pub(crate) fn demote_filler_firsts(
     }
 }
 
-/// The paragraph style new header (`Header`) or footer (`Footer`) content uses.
-pub(crate) fn style_id(is_header: bool) -> &'static str {
-    if is_header { "Header" } else { "Footer" }
-}
-
-/// One empty paragraph in the Header or Footer style: a new part's content.
-pub(crate) fn empty_content(is_header: bool) -> String {
-    format!(
-        "<w:p><w:pPr><w:pStyle w:val=\"{}\"/></w:pPr></w:p>",
-        style_id(is_header)
-    )
-}
+/// The paragraph style new header or footer content uses, and one empty
+/// paragraph in it: shared with the PDF engine's conversion (#2337).
+pub(crate) use docxy_pdf_wire::{empty_content, style_id};
 
 /// The section a new header/footer of `variant` is referenced from when
 /// `section` resolves to none: the nearest section at or before it that

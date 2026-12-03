@@ -6,7 +6,7 @@
 # (../docxcore, ../gridcore, ...) which remain owned by the root workspace.
 [workspace]
 resolver = "2"
-members = ["docxy", "pdfpages", "ext_fixture_plugin"]
+members = ["docxy", "pdf_wire", "pdf_engine", "pdfpages", "ext_fixture_plugin"]
 # The patched gpui_linux (#1966) is a path dependency, not a member: its own
 # lints and tests are upstream's, and `cargo test --workspace` stays ours.
 exclude = ["vendor/gpui_linux"]

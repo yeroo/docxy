@@ -39,7 +39,12 @@ fn view(n: usize) -> PdfView {
 /// (a word break is `space_before`), 6 pt wide, a line per item, 20 pt
 /// apart from y = 100.
 fn page_text(lines: &[&str]) -> Arc<PageText> {
-    let mut t = PageText::default();
+    docxy_pdf_engine::text(raw_text(lines))
+}
+
+/// [`page_text`] as PdfCraft's own, to change before it goes in.
+fn raw_text(lines: &[&str]) -> pdfcraft_render::PageText {
+    let mut t = pdfcraft_render::PageText::default();
     for (l, line) in lines.iter().enumerate() {
         let y = 100. + l as f32 * 20.;
         let mut x = 72.;
@@ -62,7 +67,7 @@ fn page_text(lines: &[&str]) -> Arc<PageText> {
             x += 6.;
         }
     }
-    Arc::new(t)
+    t
 }
 
 fn raster(bytes: usize) -> Raster {
@@ -520,9 +525,9 @@ fn find_says_what_it_has_not_read_and_what_is_incomplete() {
     v.frame(900., 10., 0., 1.);
     drawn(&mut v, 0, 4);
     assert_eq!(v.next_job(), Some(Op::Text { page: 1 }));
-    let mut cut = (*page_text(&["beta"])).clone();
+    let mut cut = raw_text(&["beta"]);
     cut.truncated = true;
-    v.texts[1] = Some(Arc::new(cut));
+    v.texts[1] = Some(docxy_pdf_engine::text(cut));
     v.text_failed.insert(2, "bad".into());
     v.refind();
     assert_eq!(
@@ -931,6 +936,63 @@ fn unreadable_pdf_says_why_in_its_body() {
     let tab =
         crate::pdf_view::host::pdf_view_tab_with(&corpus("text"), None, Spawn::InProcess).unwrap();
     assert_eq!(crate::pdf_view::host::pdf_failed_reason(&tab), None);
+}
+
+/// #2337: a build whose host passed no PDF engine (`Extensions::pdf`
+/// `None`) still runs. A PDF tab is a failed tab that says why, nothing
+/// starts a worker, a worker child asked for anyway ends at once (never a
+/// window), the Print dialog's papers and ranges are empty or refused, and
+/// a PDF conversion is the text importer's.
+#[test]
+fn a_build_with_no_pdf_engine_says_so_and_converts_by_text() {
+    let path = corpus("text");
+    without_engine(|| {
+        let tab = crate::pdf_view::host::pdf_view_tab_with(&path, None, Spawn::InProcess)
+            .expect("a PDF tab");
+        assert!(tab.load_failed);
+        assert!(matches!(tab.surface, crate::Surface::Placeholder));
+        let why = crate::pdf_view::host::pdf_failed_reason(&tab).expect("a reason");
+        assert!(why.contains("no PDF engine"), "{why}");
+        assert!(why.contains("Extensions::pdf"), "{why}");
+        // Nothing starts: neither in process nor a child.
+        for spawn in [Spawn::InProcess, Spawn::Child] {
+            let mut w = Worker::new(&path, spawn, Duration::from_secs(5));
+            match w.ask(&Op::Info) {
+                Answer::Failed(why) => assert!(why.contains("no PDF engine"), "{why}"),
+                other => panic!("{other:?}"),
+            }
+            assert_eq!(w.started, 0);
+        }
+        let args = |a: &[&str]| a.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+        let flag = super::worker::FLAG;
+        assert_eq!(
+            super::worker::child_main(&args(&["suite", flag, "x.pdf"])),
+            Some(super::worker::EXIT_USAGE)
+        );
+        assert_eq!(super::worker::child_main(&args(&["suite", "x.pdf"])), None);
+        assert!(super::print::papers().is_empty());
+        assert!(super::print::discover().is_empty());
+        assert_eq!(super::print::starting_paper(None, Some((612., 792.))), 0);
+        assert!(super::print::select(3, "1-2", &[]).is_err());
+        // Convert to editable document: the text importer's document.
+        let bytes = std::fs::read(&path).unwrap();
+        let by_text = docxcore::import::import_pdf(&bytes).unwrap();
+        let converted = crate::convert_child::convert_bytes(
+            crate::convert_child::What::Pdf,
+            &bytes,
+            Some(&path),
+        )
+        .unwrap()
+        .expect("a document");
+        assert!(converted.base.is_none());
+        assert_eq!(converted.doc.body.len(), by_text.body.len());
+    });
+    // With the engine, the same file opens and a range is read.
+    assert!(
+        crate::pdf_view::host::pdf_view_tab_with(&path, None, Spawn::InProcess)
+            .is_some_and(|t| !t.load_failed)
+    );
+    assert!(super::print::select(3, "1-2", &[]).is_ok_and(|p| p == vec![0, 1]));
 }
 
 #[test]

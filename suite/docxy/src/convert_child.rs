@@ -39,11 +39,11 @@ pub(crate) const FLAG: &str = "--convert-import";
 /// this is how long a file that defeats the import budget can freeze it:
 /// the budgets make a real conversion take seconds (the Word fixture PDF
 /// converts in well under one), and this leaves room for a slow machine.
-pub(crate) const TIMEOUT: Duration = Duration::from_secs(20);
+pub(crate) const TIMEOUT: Duration = docxy_pdf_wire::TIMEOUT;
 /// The most memory a converting child may commit: every child on Windows
 /// (its Job), a PDF conversion's on Linux too (`RLIMIT_DATA`, #2257,
-/// `pdf_view::worker::limit_memory`).
-pub(crate) const MEMORY_LIMIT: usize = 2 << 30;
+/// `docxy_pdf_wire::limit_memory`).
+pub(crate) const MEMORY_LIMIT: usize = docxy_pdf_wire::MEMORY_LIMIT;
 /// Set to `1` to convert in the suite's own process instead.
 pub(crate) const IN_PROCESS_ENV: &str = "DOCXY_CONVERT_IN_PROCESS";
 
@@ -165,7 +165,7 @@ pub(crate) fn child_main(args: &[OsString]) -> Option<i32> {
     // A PDF is read by PdfCraft here (#2257): on Linux under the PDF
     // view's worker's own memory limit, which only a child may set.
     if what == What::Pdf {
-        crate::pdf_view::worker::limit_memory();
+        docxy_pdf_wire::limit_memory();
     }
     Some(run(what, Path::new(input), Path::new(output)))
 }
@@ -199,20 +199,19 @@ pub(crate) fn run(what: What, input: &Path, output: &Path) -> i32 {
 }
 
 /// What an importer made: the document, and the package holding its media
-/// when it has any (a Web Page's images).
-pub(crate) struct ConvertedDoc {
-    pub(crate) doc: docxcore::model::Document,
-    pub(crate) base: Option<docxcore::package::Package>,
-}
+/// when it has any (a Web Page's images); shared with the PDF engine's
+/// conversion (#2337).
+pub(crate) use docxy_pdf_wire::ConvertedDoc;
 
-impl ConvertedDoc {
-    pub(crate) fn plain(doc: docxcore::model::Document) -> Self {
-        ConvertedDoc { doc, base: None }
-    }
-
+/// A [`ConvertedDoc`] as the tab saves it.
+pub(crate) trait Docx {
     /// The document as the tab would save it: `doc_to_docx_styled(..,
     /// converted = true)`, over the package with its media when there is one.
-    pub(crate) fn docx(&self) -> Vec<u8> {
+    fn docx(&self) -> Vec<u8>;
+}
+
+impl Docx for ConvertedDoc {
+    fn docx(&self) -> Vec<u8> {
         crate::doc_to_docx_styled(&self.doc, &[], self.base.as_ref(), true)
     }
 }
@@ -246,9 +245,13 @@ pub(crate) fn convert_bytes(
                 base: Some(pkg),
             }))
         }
-        // With the layout, through PdfCraft (#2257); the text importer
-        // when that fails or keeps nothing.
-        What::Pdf => crate::pdf_view::convert::convert(bytes).map(Some),
+        // With the layout, through PdfCraft in the PDF engine (#2257,
+        // #2337); the text importer when that fails or keeps nothing, and in
+        // a build whose host passed no engine.
+        What::Pdf => match crate::pdf_view::engine() {
+            Some(engine) => engine.convert(bytes).map(Some),
+            None => plain(import::import_pdf(bytes)),
+        },
         What::PdfText => plain(import::import_pdf(bytes)),
         What::Recover => Ok(import::recover_docx_text(bytes)?.map(ConvertedDoc::plain)),
         What::RecoverText => match import::recover_docx_text(bytes)? {

@@ -1,0 +1,21 @@
+[package]
+name = "docxy-pdf-wire"
+description = "What the suite and its PDF engine share (#2337): the PDF worker's protocol, the child's limits, and the PdfEngine and PdfText traits."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+# Linked into the suite's dylib (`docxy_suite`): keep it small and free of
+# PdfCraft, which only `docxy-pdf-engine` (linked into the host exe) names.
+[lints]
+workspace = true
+
+[dependencies]
+docxcore = { path = "../../docxcore" }
+serde = { version = "1", features = ["derive"] }
+# A PDF's password (#2256), cleared from memory when the view lets go of
+# it (`Secret`). In the lock through craft-pdf.
+zeroize = "1.9"

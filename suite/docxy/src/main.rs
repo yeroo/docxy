@@ -55463,6 +55463,9 @@ fn open_docxy_window(
 /// Runs the suite: the public `suite` binary passes no extensions; a build
 /// that links an extension (a Mail surface) passes it here.
 pub fn run(extensions: ext::Extensions) {
+    // The PDF engine the host exe links (#2337), before the children: the
+    // converting child's PDF and the PDF worker are its.
+    pdf_view::install_engine(extensions.pdf);
     let mut extensions = Some(extensions);
     // A converting child (#633): the importer and nothing else, no window.
     if let Some(code) = convert_child::child_main(&std::env::args_os().collect::<Vec<_>>()) {

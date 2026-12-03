@@ -2061,7 +2061,7 @@ fn pdf_point(app: &crate::Docxy, part: &str) -> Result<Point<Pixels>, String> {
         "end" => hit.end - 1,
         _ => return Err("say start or end".into()),
     };
-    let r = t.glyphs[glyph].rect;
+    let r = t.glyph_rect(glyph).ok_or("that glyph is not on the page")?;
     let l = v.layout();
     let pr = l.pages[page];
     let k = v.zoom * crate::pdf_view::PX_PER_PT;

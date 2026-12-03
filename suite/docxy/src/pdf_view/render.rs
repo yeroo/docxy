@@ -534,7 +534,7 @@ impl Docxy {
                     };
                     marks.extend(boxes(t.line_rects(h.glyphs.clone()), color));
                 }
-                if let Some(range) = v.sel.and_then(|s| s.on_page(p, t.glyphs.len())) {
+                if let Some(range) = v.sel.and_then(|s| s.on_page(p, t.len())) {
                     marks.extend(boxes(t.line_rects(range), rgba(SEL, 0.35)));
                 }
             }

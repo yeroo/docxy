@@ -671,15 +671,6 @@ impl Served {
     }
 }
 
-/// What a fill of a form the file does not let be filled answers (#2256).
-pub(crate) const NO_FILLING: &str = "this PDF's permissions do not allow filling in its form";
-/// What a print of a file that does not allow printing answers (#2258).
-pub(crate) const NO_PRINTING: &str = "this PDF's permissions do not allow printing";
-/// What a PNG export of a file that does not allow copying answers.
-pub(crate) const NO_COPYING: &str = "this PDF's permissions do not allow copying its content, so its pages cannot be saved as pictures";
-/// What a PDF export of a file that does not allow taking its pages answers.
-pub(crate) const NO_EXTRACTING: &str =
-    "this PDF's permissions do not allow its pages to be saved into another file";
 /// A print or an export of a file PdfCraft's working copy does not read.
 pub(crate) const NOT_READ: &str = "the PDF could not be read for printing or exporting";
 

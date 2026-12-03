@@ -44,6 +44,9 @@ use gpui::{AnyView, App, FocusHandle, Global, Hsla, Task, Window, actions};
 /// The control protocol's JSON value (#2327): a verb's arguments and its
 /// answer. Re-exported so an extension needs no other crate for it.
 pub use ctlcore::json::Json;
+/// The PDF engine a host exe passes as [`Extensions::pdf`] (#2337), and
+/// what it answers: `docxy_pdf_engine::engine()` is the one there is.
+pub use docxy_pdf_wire::{PdfEngine, PdfText};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -797,6 +800,13 @@ pub struct Extensions {
     /// (#2327). Build `Extensions` with `..Default::default()`, so a field
     /// added later does not break the build.
     pub control: Vec<ControlNamespace>,
+    /// The PDF engine (#2337): `docxy_pdf_engine::engine()`, from the
+    /// `docxy-pdf-engine` crate at the same rev as this one. The suite's
+    /// library never links PdfCraft (a Windows DLL exports at most 65,535
+    /// symbols), so the host exe does and passes it here. `None`: no PDF
+    /// view (a PDF tab says "this build has no PDF engine"), and Convert to
+    /// editable document reads a PDF by its text alone.
+    pub pdf: Option<&'static dyn PdfEngine>,
 }
 
 /// What an extension plugin (#2330) registers: a Rust library in the suite's
