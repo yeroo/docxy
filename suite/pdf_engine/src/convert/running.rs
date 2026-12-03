@@ -439,7 +439,7 @@ pub(crate) fn part_xml(
     text_width: i32,
     look: &dyn Fn(&Piece) -> RunLook,
 ) -> String {
-    let style = crate::hf::style_id(is_header);
+    let style = docxy_pdf_wire::style_id(is_header);
     let mut xml = String::new();
     for line in lines {
         xml.push_str(&format!(

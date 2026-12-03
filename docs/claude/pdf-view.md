@@ -10,7 +10,7 @@ the same renderer for terminal docxy and the VS Code extension (#2259).
 
 - The view draws, reads and searches pages with PdfCraft's `pdfcraft-render`
   (storytold/pdfcraft, `MIT OR Apache-2.0`), a git dependency of
-  `suite/docxy` pinned by `rev`. It is in the **suite workspace only**: hayro
+  `suite/pdf_engine` (#2337, below) pinned by `rev`. It is in the **suite workspace only**: hayro
   needs Rust 1.92 and PdfCraft 1.95, the root workspace's MSRV is 1.88.
 - `pdfcraft-render` is built against PdfCraft's own patched copies of hayro,
   hayro-interpret, hayro-syntax, hayro-cmap, hayro-jbig2, lopdf, vello_common
@@ -36,11 +36,61 @@ the same renderer for terminal docxy and the VS Code extension (#2259).
   `url` shares it); `-create` brings `jpeg-encoder` (IJG, credited in
   NOTICE).
 
+## PDF view: the engine, out of the suite's dylib (#2337)
+
+- PdfCraft is about 14,700 of the suite dylib's exports, against a Windows
+  DLL's 65,535 (`docs/claude/suite-extensions.md`, the export cap). So the
+  suite library never names it. Two crates of the suite workspace:
+  - `suite/pdf_wire` (`docxy-pdf-wire`, in the dylib, no PdfCraft): the
+    protocol's types and constants, `Secret`, `limit_memory`/`first_to_go`,
+    `MEMORY_LIMIT` and `TIMEOUT` (the suite's `convert_child` ones are
+    these), `ConvertedDoc`, `quad_contains` (copied from pdfcraft-render's
+    `link_area.rs`), `hf::style_id`/`empty_content`, and the traits
+    `PdfEngine` and `PdfText`.
+  - `suite/pdf_engine` (`docxy-pdf-engine`, linked into the host exe): the
+    child (`child_main`, `run`, `serve`, the watchdog, `doc.rs`), the
+    conversion (`convert.rs` and `convert/`), the printers, papers and page
+    ranges, and `PdfText` over PdfCraft's own `PageText`, so search, hit
+    tests and reading order are PdfCraft's, never a copy.
+- The host exe passes `docxy_pdf_engine::engine()` as
+  `ext::Extensions::pdf`; `run` keeps it (`pdf_view::install_engine`) before
+  the children's dispatch, and the suite reaches PdfCraft only through
+  `pdf_view::engine()`. The `suite` bin does; **a dependent's host exe must
+  too**, with `docxy-pdf-engine` at the same rev as `docxy-suite`. One that
+  passes none still runs: `run` says so once on stderr (after the children's
+  dispatch, `--version`, `--mcp` and `install skill`, so a child never
+  prints it), a PDF tab is a failed
+  tab saying "this build has no PDF engine" (`NO_ENGINE`), no worker starts,
+  a `--pdf-worker` child asked for anyway exits 2 (never a window), and a
+  PDF conversion is the text importer's.
+- The library names `docxy_pdf_engine` only under `cfg(test)`
+  (`pdf_view::engine()` answers the real one in unit tests;
+  `without_engine` turns it off). rustc links a crate into the dylib only
+  when it is named, and `check-dylib-exports.py` fails a library that
+  exports a name from one of the crates in its `DEFAULT_FORBID` (PdfCraft
+  and what only it links). The suite's tests reach PdfCraft through dev-only
+  dependencies.
+- `pdf_view/convert_tests.rs` stays in the suite: it checks the corpus
+  conversions as the tab saves them (`doc_to_docx_styled`), through the
+  engine's public `convert::layout`. The conversion's own checks (fallbacks,
+  code colours, text-box twins) are the engine's (`convert/tests.rs`). Only
+  `run` (the worker tests' child) and `straight_bgra` (the form tests'
+  reference pixels) are public for the suite's tests beyond that.
+- Windows: `suite/docxy/build.rs`'s `/DELAYLOAD` of the print DLLs (#2258,
+  below) is a link arg of the suite package, so it reaches the `suite` exe
+  that now links winprint. A dependent's own host exe needs the same two
+  args in its build script to start on a Windows without those DLLs.
+  The dylib's link gets them too and warns `LNK4199 ... no imports found`,
+  which is harmless. They stay package-wide (`rustc-link-arg`): Cargo's
+  `-arg-bins` and `-arg-tests` miss the library's own unit-test exe, which
+  links winprint through the engine under `cfg(test)` (checked with
+  `cargo test -v` on a scratch crate).
+
 ## PDF view: the worker child (#2245)
 
 - Nothing of a PDF is parsed in the suite's process: `suite --pdf-worker
-  <file> [<ms>]` (`pdf_view/worker.rs`, dispatched at the top of `run` beside
-  `convert_child`) serves one PDF, one child per view, under
+  <file> [<ms>]` (the engine's `child_main`, dispatched at the top of `run`
+  beside `convert_child`; the parent's side is `pdf_view/worker.rs`) serves one PDF, one child per view, under
   `convert_child::spawn_limited` (no console; the Windows Job's memory
   limit). One JSON line per request (`info`, `pixels {page, scale}`,
   `text {page}`) and per answer; a raster's straight-BGRA bytes follow its
@@ -64,7 +114,7 @@ the same renderer for terminal docxy and the VS Code extension (#2259).
 
 ## PDF view: links, comments and forms (#2255)
 
-- The child draws from a **display copy** (`worker/doc.rs`), as PdfCraft's
+- The child draws from a **display copy** (`pdf_engine/src/doc.rs`), as PdfCraft's
   own app does (`pdfcraft-engine`'s `display_bytes`): the working document
   (`pdfcraft_cos::Document`, opened lazily) plus
   `with_missing_appearances_cached` and `with_field_appearances_cached`,
@@ -272,7 +322,7 @@ the same renderer for terminal docxy and the VS Code extension (#2259).
 
 ## PDF view: convert to an editable document with the layout (#2257)
 
-- `pdf_view/convert.rs`, run by the converting child's `What::Pdf`
+- `pdf_engine/src/convert.rs` (#2337), run by the converting child's `What::Pdf`
   (`convert_child::convert_bytes`; the child sets the worker's
   `limit_memory` for a PDF): `read_pages` builds `pdfcraft_export::Page`s
   as `pdfcraft-engine`'s `export_pages_within` does (the engine crate is
@@ -380,7 +430,7 @@ the same renderer for terminal docxy and the VS Code extension (#2259).
   `suite/docxy/build.rs` delay-loads `windows.data.pdf.dll` and
   `prntvpt.dll` (`rustc-link-arg`, every executable: the tests link
   winprint too), as PdfCraft's apps do; not buildable on Linux.
-- Protocol 4 (`worker.rs`): `print {job}` (`PrintJob`, our serde mirror of
+- Protocol 4 (`docxy-pdf-wire`): `print {job}` (`PrintJob`, our serde mirror of
   `Settings` and `spool::Job`: pages 0-based, paper name and size,
   `Sizing`, `Orient`, `PrintContent`, printer, copies, title, `Spool`),
   `png {page, dpi}` and `extract-pages {pages}` (bytes after the line);
@@ -405,7 +455,7 @@ the same renderer for terminal docxy and the VS Code extension (#2259).
   (`Busy` holds each request's limit, twice it). A print or export goes
   in `form_ops` (after the fills before it, before any page); the view's
   pages wait while it runs (one question at a time).
-- The child (`worker/doc.rs` `output`): refuses pages past its own count;
+- The child (`pdf_engine/src/doc.rs` `output`): refuses pages past its own count;
   then the permissions, as PdfCraft's engine (`NO_PRINTING` `print()`,
   `NO_COPYING` `copy()` for a PNG, `NO_EXTRACTING` `extract_pages()`, which
   is assembly and copying); a file only the renderer reads (no working

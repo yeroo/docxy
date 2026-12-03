@@ -38,7 +38,7 @@ fn child_entry() {
     let spec = spec.to_string_lossy().into_owned();
     let (path, ms) = spec.rsplit_once('|').expect("<file>|<ms>");
     let mode = std::env::var(MODE_ENV).unwrap_or_default();
-    let code = run(
+    let code = docxy_pdf_engine::run(
         Path::new(path),
         Duration::from_millis(ms.parse().expect("ms")),
         move |op| match (mode.as_str(), op) {
@@ -142,15 +142,6 @@ fn the_hidden_flag_is_only_taken_in_first_place() {
     assert_eq!(child_main(&args(&["docxy", "file.pdf"])), None);
     assert_eq!(child_main(&args(&["docxy", "x", FLAG])), None);
     assert_eq!(child_main(&args(&["docxy", FLAG])), Some(EXIT_USAGE));
-}
-
-#[test]
-fn pixels_go_over_as_straight_bgra() {
-    // Opaque: red and blue swap.
-    assert_eq!(straight_bgra(&[10, 20, 30, 255]), vec![30, 20, 10, 255]);
-    // Half covered: un-premultiplied.
-    assert_eq!(straight_bgra(&[50, 0, 100, 128]), vec![199, 0, 100, 128]);
-    assert_eq!(straight_bgra(&[0, 0, 0, 0]), vec![0, 0, 0, 0]);
 }
 
 #[test]

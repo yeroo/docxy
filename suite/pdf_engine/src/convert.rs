@@ -1,5 +1,5 @@
 //! Convert to editable document with the PDF's layout (#2257), in the
-//! converting child (`convert_child`, `--convert-import pdf`).
+//! suite's converting child (its `convert_child`, `--convert-import pdf`).
 //!
 //! PdfCraft does most of it: `pdfcraft-edit` reads each page's paragraphs,
 //! pictures, ruled lines and background, `pdfcraft-create` gives a
@@ -24,9 +24,9 @@
 //! text, no picture), the text importer (`docxcore::import::import_pdf`,
 //! #951) converts it as before.
 
-use crate::convert_child::ConvertedDoc;
 use docxcore::model::{Block, Inline, RunProps};
 use docxcore::sect::{Columns, SectionSetup, SectionStart};
+use docxy_pdf_wire::ConvertedDoc;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -46,7 +46,7 @@ pub(crate) const READ_TIME: Duration = Duration::from_secs(8);
 /// checked after each. [`MAX_LAYOUT_BLOCKS`] keeps that work to about 2.5 s
 /// (measured below), so a step that read until [`READ_TIME`] still ends
 /// before it, and a step that does not leaves the text importer 8 of the
-/// child's 20 s ([`crate::convert_child::TIMEOUT`]).
+/// child's 20 s ([`docxy_pdf_wire::TIMEOUT`]).
 pub(crate) const DONE_TIME: Duration = Duration::from_secs(12);
 /// The most text blocks the layout step converts; past it the text
 /// importer converts the file with all the time left. The export and the
@@ -114,7 +114,7 @@ pub(crate) struct Read {
 
 /// Convert `bytes` with the layout, or as the text importer does when that
 /// fails.
-pub(crate) fn convert(bytes: &[u8]) -> Result<ConvertedDoc, String> {
+pub fn convert(bytes: &[u8]) -> Result<ConvertedDoc, String> {
     convert_with(bytes, layout)
 }
 
@@ -131,8 +131,9 @@ pub(crate) fn convert_with(
 }
 
 /// The PDF converted with its layout within [`Limits`] from now; `Ok(None)`
-/// when it keeps nothing.
-pub(crate) fn layout(bytes: &[u8]) -> Result<Option<ConvertedDoc>, String> {
+/// when it keeps nothing. Public for the suite's tests, which check its
+/// document as the tab saves it (`pdf_view/convert_tests.rs`).
+pub fn layout(bytes: &[u8]) -> Result<Option<ConvertedDoc>, String> {
     layout_within(bytes, Limits::from(Instant::now()))
 }
 
@@ -630,7 +631,10 @@ fn add_running(
             .cloned()
             .unwrap_or_else(running::RunLook::plain)
     };
-    pkg.ensure_styles(&[crate::hf::style_id(true), crate::hf::style_id(false)]);
+    pkg.ensure_styles(&[
+        docxy_pdf_wire::style_id(true),
+        docxy_pdf_wire::style_id(false),
+    ]);
     let mut refs = Vec::new();
     for (lines, is_header) in [(&r.header, true), (&r.footer, false)] {
         if lines.is_empty() {
@@ -642,7 +646,7 @@ fn add_running(
         }
         if r.title_page {
             if let Some((rid, _)) =
-                pkg.create_hf_part(is_header, &crate::hf::empty_content(is_header))
+                pkg.create_hf_part(is_header, &docxy_pdf_wire::empty_content(is_header))
             {
                 refs.push((is_header, "first", rid));
             }

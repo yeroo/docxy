@@ -71,9 +71,6 @@ rust-embed = "8"
 # Grapheme-cluster boundaries for caret moves and deletion in dialog fields
 # (dialog.rs, dialog_host.rs); the terminal docxy crate uses it the same way.
 unicode-segmentation = "1.13"
-# The PDF view (#2245): page rasters, text in reading order and the outline,
-# run only in the `--pdf-worker` child (pdf_view/worker.rs). Its patched
-# hayro/vello/lopdf copies are in ../Cargo.toml's `[patch.crates-io]`.
 # A drawn page's frame for gpui's `RenderImage` (the version gpui uses).
 # Its `png` and `webp` (in the lock through gpui) also turn an HTML import's
 # WebP pictures into PNG in the converting child (#1898, image_convert.rs).
@@ -82,33 +79,16 @@ image = { version = "0.25", default-features = false, features = ["png", "webp"]
 # converting child (image_convert.rs), on every platform: gpui's version,
 # every feature already in the lock through it.
 resvg = "0.46"
-pdfcraft-render = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
-# Links, annotations and forms (#2255), also only in the child: the working
-# document and its incremental save (`-cos`), appearances for comments that
-# have none (`-annot`), and the AcroForm's fields, their filling and their
-# appearances (`-forms`), and the pages' annotation lists, for their Hidden
-# flags (`-model`). Same rev as `pdfcraft-render`.
-pdfcraft-annot = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
-pdfcraft-cos = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
-pdfcraft-forms = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
-pdfcraft-model = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
-# Convert to editable document with the layout (#2257), in the converting
-# child only (pdf_view/convert.rs): a page's paragraphs, pictures, ruled
-# lines and background (`-edit`), a picture's PNG or JPEG bytes (`-create`)
-# and the Word document made of them (`-export`). Same rev.
-pdfcraft-create = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
-pdfcraft-edit = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
-pdfcraft-export = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
-# Print and export as drawn (#2258): the sheets a print job is made of
-# (`impose`, `layout`), page ranges and the papers, and the system's spooler
-# (CUPS, Windows) through craft-print (`-print`); a page range as a PDF of
-# its own (`-organize`'s `extract_pages`). Imposing, spooling and extracting
-# run in the PDF worker child; the parent only parses a typed range and
-# lists the printers. Same rev.
-pdfcraft-organize = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
-pdfcraft-print = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
-# A PDF's password (#2256), cleared from memory when the view lets go of
-# it (pdf_view/worker.rs `Secret`). In the lock through craft-pdf.
+# The PDF view's protocol and the engine's interface (#2337): linked into
+# this library. PdfCraft itself is `docxy-pdf-engine`'s, which only the
+# `suite` bin (and this library's unit tests) names, so the dylib never
+# links it: about 14,700 exports, against a Windows DLL's 65,535
+# (`scripts/check-dylib-exports.py --forbid`). A host exe passes
+# `docxy_pdf_engine::engine()` as `ext::Extensions::pdf`.
+docxy-pdf-wire = { path = "../pdf_wire" }
+docxy-pdf-engine = { path = "../pdf_engine" }
+# A PDF's password and the typed password field (#2256), cleared from
+# memory when the view lets go of them. In the lock through craft-pdf.
 zeroize = "1.9"
 
 # The plain AppKit menu bar a native dialog runs under (#1071, macos_menu.rs),
@@ -149,6 +129,13 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 # A reader that is not PdfCraft's, for the saved forms' round trip (#2255):
 # each field's /V read back. In the lock (patched) through pdfcraft-render.
 lopdf = "0.45"
+# The PDF view's tests read the corpus through PdfCraft too: a page's text,
+# the forms and the print papers (#2245, #2255, #2258). Dev-only, so never
+# in the dylib (#2337). Same rev as `docxy-pdf-engine`'s.
+pdfcraft-cos = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
+pdfcraft-forms = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
+pdfcraft-print = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
+pdfcraft-render = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
 
 [features]
 # Embed the docxwasm engine so Save As "Editable HTML (*.docx.html)" can make

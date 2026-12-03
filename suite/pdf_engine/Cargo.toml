@@ -1,0 +1,52 @@
+[package]
+name = "docxy-pdf-engine"
+description = "The suite's PDF engine (#2337): the --pdf-worker child, Convert to editable document, printers and page text, on PdfCraft. Linked into the host exe, never into the suite's dylib."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish = false
+
+# Linked into the host exe (the `suite` bin, or a dependent's own), which
+# passes `engine()` as `ext::Extensions::pdf`. The suite's dylib must never
+# name this crate: PdfCraft's stack is about 14,700 exports, and a Windows
+# DLL takes at most 65,535 (`scripts/check-dylib-exports.py --forbid`).
+[lints]
+workspace = true
+
+[dependencies]
+docxy-pdf-wire = { path = "../pdf_wire" }
+docxcore = { path = "../../docxcore" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The PDF view (#2245): page rasters, text in reading order and the outline,
+# run only in the `--pdf-worker` child. Its patched hayro/vello/lopdf copies
+# are in ../Cargo.toml's `[patch.crates-io]`.
+pdfcraft-render = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
+# Links, annotations and forms (#2255), also only in the child: the working
+# document and its incremental save (`-cos`), appearances for comments that
+# have none (`-annot`), and the AcroForm's fields, their filling and their
+# appearances (`-forms`), and the pages' annotation lists, for their Hidden
+# flags (`-model`). Same rev as `pdfcraft-render`.
+pdfcraft-annot = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
+pdfcraft-cos = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
+pdfcraft-forms = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
+pdfcraft-model = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
+# Convert to editable document with the layout (#2257), in the converting
+# child only (convert.rs): a page's paragraphs, pictures, ruled lines and
+# background (`-edit`), a picture's PNG or JPEG bytes (`-create`) and the
+# Word document made of them (`-export`). Same rev.
+pdfcraft-create = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
+pdfcraft-edit = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
+pdfcraft-export = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
+# Print and export as drawn (#2258): the sheets a print job is made of
+# (`impose`, `layout`), page ranges and the papers, and the system's spooler
+# (CUPS, Windows) through craft-print (`-print`); a page range as a PDF of
+# its own (`-organize`'s `extract_pages`). Imposing, spooling and extracting
+# run in the worker child; the suite's dialogs list the printers and parse a
+# typed range through `PdfEngine`. Same rev.
+pdfcraft-organize = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
+pdfcraft-print = { git = "https://github.com/storytold/pdfcraft", rev = "eeee51ff7b805b52652a7e00305cc8cf91748239" }
+# A PNG export's encoder (#2258, doc.rs), the version gpui uses.
+image = { version = "0.25", default-features = false, features = ["png"] }

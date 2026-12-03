@@ -403,7 +403,7 @@ fn every_annotation_kind_without_an_appearance_is_drawn() {
         scale: 1.,
         ..Default::default()
     });
-    let raw = worker::straight_bgra(&raw.rgba);
+    let raw = docxy_pdf_engine::straight_bgra(&raw.rgba);
     for (kind, rect) in NOAP_RECTS {
         let ours = inked(&r.bgra, r.w, rect);
         let control = inked(&raw, r.w, rect);
@@ -998,7 +998,7 @@ fn a_filled_page_is_drawn_again_and_the_tab_is_unsaved_until_saved() {
         });
         v.absorb(Done {
             op: Op::Text { page },
-            answer: Answer::Text(Arc::new(pdfcraft_render::PageText::default())),
+            answer: Answer::Text(docxy_pdf_engine::text(pdfcraft_render::PageText::default())),
             lost: false,
         });
     }
@@ -1098,7 +1098,7 @@ fn a_page_read_again_replaces_its_hits_and_drops_its_selection() {
             t.line_of.push(0);
             t.space_before.push(false);
         }
-        Arc::new(t)
+        docxy_pdf_engine::text(t)
     };
     v.absorb(Done {
         op: Op::Text { page: 0 },
@@ -1593,7 +1593,7 @@ fn a_form_its_permissions_do_not_let_be_filled_is_read_only() {
         name: "name".into(),
         value: text("Ada"),
     }) {
-        Answer::Failed(why) => assert_eq!(why, worker::doc_no_filling()),
+        Answer::Failed(why) => assert_eq!(why, worker::NO_FILLING),
         other => panic!("{other:?}"),
     }
     match w.ask(&Op::Fields) {

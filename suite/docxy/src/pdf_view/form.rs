@@ -105,7 +105,7 @@ impl PdfView {
             } else {
                 l.quads
                     .iter()
-                    .any(|q| pdfcraft_render::quad_contains(q, px, py))
+                    .any(|q| docxy_pdf_wire::quad_contains(q, px, py))
             }
         }) {
             return Under::Link(page, i);

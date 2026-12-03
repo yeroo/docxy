@@ -2233,6 +2233,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "docxy-pdf-engine"
+version = "0.1.0"
+dependencies = [
+ "docxcore",
+ "docxy-pdf-wire",
+ "image",
+ "pdfcraft-annot",
+ "pdfcraft-cos",
+ "pdfcraft-create",
+ "pdfcraft-edit",
+ "pdfcraft-export",
+ "pdfcraft-forms",
+ "pdfcraft-model",
+ "pdfcraft-organize",
+ "pdfcraft-print",
+ "pdfcraft-render",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "docxy-pdf-wire"
+version = "0.1.0"
+dependencies = [
+ "docxcore",
+ "serde",
+ "zeroize",
+]
+
+[[package]]
 name = "docxy-suite"
 version = "0.1.0"
 dependencies = [
@@ -2241,6 +2271,8 @@ dependencies = [
  "dirs 5.0.1",
  "docxcore",
  "docxy-integration",
+ "docxy-pdf-engine",
+ "docxy-pdf-wire",
  "embed-resource",
  "flume",
  "gpui",
@@ -2259,14 +2291,8 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "opccore",
- "pdfcraft-annot",
  "pdfcraft-cos",
- "pdfcraft-create",
- "pdfcraft-edit",
- "pdfcraft-export",
  "pdfcraft-forms",
- "pdfcraft-model",
- "pdfcraft-organize",
  "pdfcraft-print",
  "pdfcraft-render",
  "projcore",

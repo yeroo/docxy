@@ -6,9 +6,12 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
 
 - The suite is a library (package `docxy-suite`, lib `docxy_suite`, still
   rooted at `suite/docxy/src/main.rs`) with `run(ext::Extensions)`; the
-  `suite` binary (`src/bin/suite.rs`) passes `Extensions::default()`, so the public build is
-  unchanged. A build that links an extension calls `run` itself; no
-  extension, edition or private repository is named here.
+  `suite` binary (`src/bin/suite.rs`) passes no extension but its PDF engine
+  (`pdf: Some(docxy_pdf_engine::engine())`, #2337), so the public build is
+  unchanged. A build that links an extension calls `run` itself, and its
+  host exe must pass `docxy_pdf_engine::engine()` too to keep the PDF view
+  (`docs/claude/pdf-view.md`); no extension, edition or private repository
+  is named here.
 - `ext::Extensions::mail` is a factory (`Rc<dyn Fn(&mut App) ->
   Result<Box<dyn TabSurface>, String>>`) for Mail tabs. `Surface::Ext` holds
   the `TabSurface` (`view`, `focus_handle`, `title`, `set_dark`); a Mail tab
@@ -1306,14 +1309,20 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
   (LNK1189). At opt-level 0, 1, `s` and `z` rustc shares generic
   instantiations (`share-generics`): each crate exports its instantiations
   of upstream generics, and the dylib re-exports them all.
-  - The measured counts:
+  - The measured counts (the PDF engine out: CI run 47107299148 on
+    47e4ed0e, Linux and Windows from the same run; the rest local):
 
-    | build | exports |
-    |---|---|
-    | old dev profile | 535,485 |
-    | dev, every crate at opt-level 2 | 52,691 |
-    | the suite crate alone at 0 | 94,563 |
-    | release | 50,817 |
+    | build | Linux | Windows DLL |
+    |---|---|---|
+    | old dev profile | 535,485 | |
+    | dev, every crate at opt-level 2 | 52,691 | about 58,500 (58,460) |
+    | the suite crate alone at 0 | 94,563 | |
+    | release | 50,817 | 51,448 |
+    | dev, the PDF engine out (#2337) | 37,000 | 39,835 |
+    | release, the PDF engine out | 35,995 | 33,730 |
+
+    A local Linux build counts about 800 more (37,808 and 36,055 here), so
+    a ratio takes both counts from one CI run.
 
   - So `[profile.dev]` and `[profile.dev.package."*"]` are at 2 in
     `suite/Cargo.toml`, which covers gpui and the PDF renderer. A crate gets
@@ -1321,13 +1330,42 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
     would share again.
   - `[profile.test]` cannot stay at 0 for the unit-test harness alone:
     `cargo test` builds the dylib with the test profile too.
-  - `scripts/check-dylib-exports.py <lib> [--max 60000]` counts the defined
-    dynamic symbols and fails above the max, on:
-    - the debug library in `suite-linux`;
-    - the release one in `ui-sweep-linux`;
-    - `release.yml`'s Linux package.
-  - Linux is the proxy for Windows: release is 50,817 here and 51,448 on
-    Windows.
+  - **Every workspace that builds `docxy_suite`** needs the same two lines
+    in its root `Cargo.toml`, with no per-package entry below 2: Cargo reads
+    profiles from the root workspace only (#2337; a dependent at gpui 1, the
+    rest 0, hit LNK1189 on Windows). `docxy/build.rs` panics, naming the
+    fix, when the suite crate itself is built at 0, 1, `s` or `z`
+    (`docxy/build/opt_level.rs`). It cannot see the other crates' levels;
+    the guard below counts what they export.
+  - The PDF engine is out of the dylib (#2337, `docs/claude/pdf-view.md`):
+    PdfCraft's crates were about 14,700 exports on every OS. The host exe
+    links `docxy-pdf-engine` and passes it as `Extensions::pdf`.
+  - The guard, `scripts/check-dylib-exports.py` (#2337):
+    - It takes a library, its profile folder, or a target dir (its
+      `debug/` and `release/`, never `deps/`).
+    - A `.dll` is counted from its PE export directory (the larger of
+      `NumberOfFunctions` and `NumberOfNames`, as `dumpbin /exports`).
+    - A `.so` or `.dylib` count is multiplied by its profile's ratio
+      (`RATIOS`: debug 1.09, release 1.00) to estimate Windows. The estimate must stay
+      within 62,000. Linux debug is not a safe proxy without the ratio: the
+      Windows debug DLL exports 1.11 to 1.12 times the Linux count (58,460
+      against 52,691), so the old 60,000 Linux limit passed builds Windows
+      could not link.
+    - The ratios hold only for the dependency set measured. They come from
+      the run above: debug 39,835 / 37,000 = 1.077, rounded up to 0.01 plus
+      0.01 = 1.09; release 33,730 / 35,995 = 0.937, floored at 1.00, as a
+      ratio under 1 would let the Linux count itself pass the budget. With
+      the PDF stack inside they were 1.110 to 1.119 and 1.012, so they are
+      measured again when a large dependency moves in or out.
+    - It fails a library that exports a name from a crate in
+      `DEFAULT_FORBID` (PdfCraft and what only it links, held in the script
+      alone); `--forbid a,b` replaces that list, `--forbid ''` checks none.
+    - CI runs it on the debug and release DLLs (`suite` and
+      `ui-sweep-windows`, the authoritative check) and on the Linux debug
+      and release libraries (`suite-linux`, `ui-sweep-linux`,
+      `release.yml`).
+    - A dependent workspace runs it from cargo's checkout of its pinned
+      docxy rev (the docstring has the one-liner) on its own `target/`.
   - A clean dev build takes about three times as long as before; a
     one-line rebuild of the suite crate takes about the same.
 - **A plugin.** A plugin is a `dylib` crate in the suite's workspace that
@@ -1335,7 +1373,8 @@ Notes moved from `CLAUDE.md` (#1903). Read them before changing the suite as a l
   says `docxy_suite::export_plugin!(register)`.
   - The macro exports `docxy_ext_build_id_v1` (C ABI) and
     `docxy_ext_register_v1(&mut ext::Registrar)`.
-  - `Registrar` takes what `Extensions` takes:
+  - `Registrar` takes what `Extensions` takes but the PDF engine (the
+    host exe's, #2337):
     - `mail` and `mail_settings`;
     - `kind` (with its `settings`);
     - `control`.
