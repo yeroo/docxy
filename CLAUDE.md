@@ -349,8 +349,8 @@ What CI runs (`.github/workflows/ci.yml`):
   dylib, #2330) is read only there, never through `--manifest-path`:
   `cargo fmt --all --check`, `cargo clippy --all-targets --locked -- -D warnings`,
   `cargo test --locked` (on Linux under `xvfb-run -a`), then
-  `python3 scripts/check-dylib-exports.py suite/target/debug/libdocxy_suite.so
-  --forbid pdfcraft,hayro,lopdf,craft_,winprint,vello` (Windows caps a DLL
+  `python3 scripts/check-dylib-exports.py suite/target/debug/libdocxy_suite.so`
+  (Windows caps a DLL
   at 65,535 exports, LNK1189: the Linux count times a measured ratio, or a
   `.dll`'s own, within 62,000; no PdfCraft in the dylib, #2337).
 - The PDF viewers outside the suite (#2259), in `suite-linux`: terminal docxy against

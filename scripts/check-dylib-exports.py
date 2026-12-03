@@ -26,11 +26,13 @@ workspaces that build no Windows DLL in CI.
     python3 scripts/check-dylib-exports.py target                      # debug/ and release/
     python3 scripts/check-dylib-exports.py suite\\target\\debug\\docxy_suite.dll
     python3 scripts/check-dylib-exports.py LIB --forbid pdfcraft,hayro
+    python3 scripts/check-dylib-exports.py LIB --forbid ''            # none
 
-`--forbid a,b` also fails when an exported name (demangled on Linux and macOS,
-as the export table spells it in a DLL) contains one of the comma-separated
+Every check also fails when an exported name (demangled on Linux and macOS, as
+the export table spells it in a DLL) contains one of `DEFAULT_FORBID`'s
 substrings: crates that must never be linked into the dylib (#2337: the PDF
-engine is the host exe's, not the library's).
+engine is the host exe's, not the library's). `--forbid a,b` replaces that
+list, and `--forbid ''` checks none.
 
 A profile folder or target dir is searched for the suite library by its file
 name (`libdocxy_suite.so`, `libdocxy_suite.dylib`, `docxy_suite.dll`). A target
@@ -45,7 +47,7 @@ rev), the script comes from cargo's checkout of that rev:
     DOCXY=$(cargo metadata --format-version 1 | python3 -c "import json,sys,pathlib; \\
       print(next(pathlib.Path(p['manifest_path']).parents[2] \\
       for p in json.load(sys.stdin)['packages'] if p['name'] == 'docxy-suite'))")
-    python3 "$DOCXY/scripts/check-dylib-exports.py" target --forbid pdfcraft,hayro,lopdf
+    python3 "$DOCXY/scripts/check-dylib-exports.py" target
 
 It prints one line per library and exits 1 when one is over the budget or names
 a forbidden crate, and 2 when no library is found, `nm` is missing or fails, or a
@@ -75,6 +77,9 @@ WINDOWS_CAP = 65_535
 LIB_NAMES = ("libdocxy_suite.so", "libdocxy_suite.dylib", "docxy_suite.dll")
 # The profile folders a target dir is searched in.
 PROFILES = ("debug", "release")
+# The crates no exported name may come from (#2337): PdfCraft and what only it
+# links. The PDF engine is linked into the host exe, never into the dylib.
+DEFAULT_FORBID = ("pdfcraft", "hayro", "lopdf", "craft_", "winprint", "vello")
 # How many forbidden names a failure lists.
 SHOWN_HITS = 5
 
@@ -103,11 +108,6 @@ def defined_names(nm_output):
     return names
 
 
-def count_exports(nm_output):
-    """How many defined symbols `nm` output lists."""
-    return len(defined_names(nm_output))
-
-
 def nm_command(lib, platform=sys.platform):
     if platform == "darwin":
         return ["nm", "-gU", "-C", lib]
@@ -115,10 +115,15 @@ def nm_command(lib, platform=sys.platform):
 
 
 def profile_of(path, given=None):
-    """`given`, else `release` when a folder of `path` is named so, else `debug`."""
+    """`given`, else `release` when the library's profile folder is named so
+    (its parent, or its grandparent from `deps/`), else `debug`. Folders above
+    the profile folder never count."""
     if given:
         return given
-    return "release" if "release" in Path(path).parent.parts else "debug"
+    folder = Path(path).parent
+    if folder.name == "deps":
+        folder = folder.parent
+    return "release" if folder.name == "release" else "debug"
 
 
 def estimate(count, profile):
@@ -285,7 +290,12 @@ def main(argv=None):
     ap.add_argument("path", help="the library, its profile folder, or a target dir")
     ap.add_argument("--budget", type=int, default=WINDOWS_BUDGET, help=f"Windows exports allowed, default {WINDOWS_BUDGET}")
     ap.add_argument("--profile", choices=PROFILES, help="the build's profile, for a .so or .dylib")
-    ap.add_argument("--forbid", default="", help="comma-separated substrings no exported name may contain")
+    ap.add_argument(
+        "--forbid",
+        default=",".join(DEFAULT_FORBID),
+        help="comma-separated substrings no exported name may contain, "
+        f"default {','.join(DEFAULT_FORBID)}; '' for none",
+    )
     args = ap.parse_args(argv)
     forbid = [f for f in (s.strip() for s in args.forbid.split(",")) if f]
     libs = libraries(args.path)

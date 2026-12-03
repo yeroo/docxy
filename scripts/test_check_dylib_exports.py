@@ -91,7 +91,7 @@ class CountTest(unittest.TestCase):
             "0000000000003000 R SOME_CONST\n"
             "0000000000004000 W weak_defined\n"
         )
-        self.assertEqual(cde.count_exports(text), 4)
+        self.assertEqual(len(cde.defined_names(text)), 4)
 
     def test_leaves_out_undefined_symbols_and_blank_lines(self):
         text = (
@@ -101,7 +101,7 @@ class CountTest(unittest.TestCase):
             "\n"
             "0000000000001000 T kept\n"
         )
-        self.assertEqual(cde.count_exports(text), 1)
+        self.assertEqual(len(cde.defined_names(text)), 1)
 
     def test_a_demangled_name_with_spaces_is_one_symbol(self):
         text = "0000000000001000 T <pdfcraft_render::PageText as core::fmt::Debug>::fmt\n"
@@ -169,6 +169,13 @@ class EstimateTest(unittest.TestCase):
         self.assertEqual(cde.profile_of("somewhere/libdocxy_suite.so"), "debug")
         self.assertEqual(cde.profile_of("release-notes/libdocxy_suite.so"), "debug")
         self.assertEqual(cde.profile_of("t/debug/libdocxy_suite.so", "release"), "release")
+        self.assertEqual(cde.profile_of("t/release/deps/libdocxy_suite.so"), "release")
+
+    def test_only_the_profile_folder_names_the_profile(self):
+        # A `release` folder above the target dir is not the build's profile.
+        self.assertEqual(cde.profile_of("/work/release/x/target/debug/libdocxy_suite.so"), "debug")
+        self.assertEqual(cde.profile_of("/work/release/x/target/debug/deps/libdocxy_suite.so"), "debug")
+        self.assertEqual(cde.profile_of("/work/debug/x/target/release/libdocxy_suite.so"), "release")
 
 
 class PeTest(unittest.TestCase):
@@ -245,6 +252,20 @@ class ForbidTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("1 exported names contain a forbidden crate", err)
             code, _, _ = run_main([str(dll), "--forbid", "hayro"])
+            self.assertEqual(code, 0)
+
+    def test_the_pdf_engine_crates_are_forbidden_by_default(self):
+        self.assertEqual(
+            cde.DEFAULT_FORBID, ("pdfcraft", "hayro", "lopdf", "craft_", "winprint", "vello")
+        )
+        with tempfile.TemporaryDirectory() as d:
+            dll = Path(d) / "docxy_suite.dll"
+            dll.write_bytes(pe_image(["ok_one", "_RNvCs1_8winprint5spool"]))
+            code, _, err = run_main([str(dll)])
+            self.assertEqual(code, 1)
+            self.assertIn("forbidden crate (pdfcraft, hayro, lopdf, craft_, winprint, vello)", err)
+            # `--forbid ''` checks none.
+            code, _, _ = run_main([str(dll), "--forbid", ""])
             self.assertEqual(code, 0)
 
 

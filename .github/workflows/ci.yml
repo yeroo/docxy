@@ -206,7 +206,7 @@ jobs:
       # (#2337): the authoritative check under the 65,535 cap, and the
       # measurement behind the script's Linux ratios. PdfCraft stays out of it.
       - name: The suite library's export count (debug DLL)
-        run: python scripts/check-dylib-exports.py suite/target/debug/docxy_suite.dll --forbid pdfcraft,hayro,lopdf,craft_,winprint,vello
+        run: python scripts/check-dylib-exports.py suite/target/debug/docxy_suite.dll
 
   suite-linux:
     name: desktop suite (linux)
@@ -247,7 +247,7 @@ jobs:
       # Windows' `cargo test` links). The PDF engine is the exe's, never the
       # library's (#2337): no exported name may come from PdfCraft's crates.
       - name: The suite library's export count (debug)
-        run: python3 scripts/check-dylib-exports.py suite/target/debug/libdocxy_suite.so --forbid pdfcraft,hayro,lopdf,craft_,winprint,vello
+        run: python3 scripts/check-dylib-exports.py suite/target/debug/libdocxy_suite.so
       # Terminal docxy's PDF viewer against the real child (#2259): the root
       # workspace's docxy and the suite workspace's docxy-pdf (built by the Test
       # step for pdfpages' tests) speak one protocol in two workspaces, and only
@@ -312,7 +312,7 @@ jobs:
       # The release library's export count, under the Windows DLL cap (#2330),
       # and no PdfCraft in it (#2337).
       - name: The suite library's export count (release)
-        run: python3 scripts/check-dylib-exports.py suite/target/release/libdocxy_suite.so --forbid pdfcraft,hayro,lopdf,craft_,winprint,vello
+        run: python3 scripts/check-dylib-exports.py suite/target/release/libdocxy_suite.so
       # The terminal editors beside it: the terminal-*.uit scripts run them in a
       # pseudo-terminal, found next to uiharness (#1204). The fixture format
       # plugin too: project-plugin.uit's `plugin yppx_fixture` copies it from
@@ -368,7 +368,7 @@ jobs:
         run: cargo build --release --locked
       # The release DLL's own export count under the 65,535 cap (#2337).
       - name: The suite library's export count (release DLL)
-        run: python scripts/check-dylib-exports.py suite/target/release/docxy_suite.dll --forbid pdfcraft,hayro,lopdf,craft_,winprint,vello
+        run: python scripts/check-dylib-exports.py suite/target/release/docxy_suite.dll
       - name: Build release uiharness, the terminal editors and the fixture plugin
         run: cargo build --release --locked -p uiharness -p docxy -p xlsxy -p yppxy -p plugin_fixture
       - name: Sweep runner unit tests

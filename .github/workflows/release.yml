@@ -435,7 +435,7 @@ jobs:
       # exports (LNK1189), and this build's Linux count is the proxy. The PDF
       # engine is the exe's, never the library's (#2337).
       - name: The suite library's export count
-        run: python3 scripts/check-dylib-exports.py suite/target/release/libdocxy_suite.so --forbid pdfcraft,hayro,lopdf,craft_,winprint,vello
+        run: python3 scripts/check-dylib-exports.py suite/target/release/libdocxy_suite.so
 
       # The terminal apps' Linux binaries come from the `build` matrix; this adds the
       # desktop suite, which is a gpui app (X11 and Wayland).
