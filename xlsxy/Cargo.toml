@@ -21,11 +21,11 @@ workspace = true
 
 [dependencies]
 # Commit / last merged PR / build kind, for --version, app-info and the MCP version.
-buildinfo = { version = "0.5.0", path = "../buildinfo" }
+buildinfo = { version = "1.0.0", path = "../buildinfo" }
 opccore = { version = "0.1.0", path = "../opccore" }
 # The agent control surface (loopback-TCP + newline-JSON), used to drive the
 # live workbook from a sibling agwinterm pane.
-ctlcore = { version = "0.5.0", path = "../ctlcore" }
+ctlcore = { version = "1.0.0", path = "../ctlcore" }
 # Path + version so `xlsxy` can be published once `gridcore` is on crates.io.
 gridcore = { version = "0.1.0", path = "../gridcore" }
 # ratatui re-exports crossterm, so we don't depend on crossterm separately.
@@ -38,7 +38,7 @@ unicode-width = "0.2"
 ribboncore = { version = "0.1.0", path = "../ribboncore" }
 backstagecore = { version = "0.1.0", path = "../backstagecore" }
 # The Excel manual F1 shows (#1856): its layout, reader and locator.
-helpdocs = { version = "0.5.0", path = "../helpdocs" }
+helpdocs = { version = "1.0.0", path = "../helpdocs" }
 # Inline images for embedded pictures (kitty/iTerm2/Sixel, half-block fallback).
 ratatui-image = { version = "8", default-features = false, features = ["crossterm"] }
 # Only the raster formats a workbook embeds; avoids heavy AVIF/AV1 codecs.
@@ -46,7 +46,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 
 [build-dependencies]
 # Builds docs/manual/excel/ into the binary (#1856).
-helpdocs = { version = "0.5.0", path = "../helpdocs" }
+helpdocs = { version = "1.0.0", path = "../helpdocs" }
 
 [dev-dependencies]
 # `tests/pty_first_key.rs` runs the editor in a pseudo-terminal the way the

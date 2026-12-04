@@ -20,24 +20,24 @@ workspace = true
 
 [dependencies]
 # Commit / last merged PR / build kind, for --version, app-info and the MCP version.
-buildinfo = { version = "0.5.0", path = "../buildinfo" }
+buildinfo = { version = "1.0.0", path = "../buildinfo" }
 opccore = { version = "0.1.0", path = "../opccore" }
 # Path + version so `docxy` can be published once `docxcore` is on crates.io.
-docxcore = { version = "0.5.0", path = "../docxcore" }
+docxcore = { version = "1.0.0", path = "../docxcore" }
 # System fonts for embedding in PDF export.
 pdffont = { version = "0.1.0", path = "../pdffont" }
 # The agent control surface (loopback-TCP + newline-JSON), used to drive the
 # live document from a sibling agwinterm pane.
-ctlcore = { version = "0.5.0", path = "../ctlcore" }
+ctlcore = { version = "1.0.0", path = "../ctlcore" }
 # ratatui re-exports crossterm, so we don't depend on crossterm separately.
 ratatui = "0.29"
 ribboncore = { version = "0.1.0", path = "../ribboncore" }
 backstagecore = { version = "0.1.0", path = "../backstagecore" }
 # The Word manual F1 shows (#1856): its layout, reader and locator.
-helpdocs = { version = "0.5.0", path = "../helpdocs" }
+helpdocs = { version = "1.0.0", path = "../helpdocs" }
 # Editable HTML (*.docx.html): open and save bundles (always), and make new
 # ones (only with the `html-export` feature, which embeds the wasm engine).
-htmlbundle = { version = "0.5.0", path = "../htmlbundle" }
+htmlbundle = { version = "1.0.0", path = "../htmlbundle" }
 # OS clipboard bridge (copy/paste across applications).
 arboard = "3"
 # Inline images (kitty/iTerm2/Sixel, with a half-block fallback).
@@ -55,9 +55,9 @@ unicode-bidi = "0.3.18"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_SystemInformation"] }
 
 [build-dependencies]
-htmlbundle = { version = "0.5.0", path = "../htmlbundle" }
+htmlbundle = { version = "1.0.0", path = "../htmlbundle" }
 # Builds docs/manual/word/ into the binary (#1856).
-helpdocs = { version = "0.5.0", path = "../helpdocs" }
+helpdocs = { version = "1.0.0", path = "../helpdocs" }
 
 [features]
 # Embed the docxwasm engine so `--html` and Save As *.docx.html can make new

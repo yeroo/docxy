@@ -541,11 +541,11 @@ without one nothing changes.
 
 - **Version target.** `yppx_plugin_target(YppxBuf*)` (an optional symbol)
   returns `{"suite": "<req>", "yppxy": "<req>", "built_against": "<commit>"}`:
-  a semver-style requirement per host name (`0.1.*`, `^0.1.2`, `~0.1`,
+  a semver-style requirement per host name (`1.*`, `0.1.*`, `^0.1.2`, `~0.1`,
   `>=0.1, <0.3`, `=0.1.0`; `projcore::uiplugin::version_satisfies`). Each
   host checks the requirement for its own name (`suite`, `yppxy`) against its
   `CARGO_PKG_VERSION` **before any other symbol** and skips a library that
-  does not match ("`<file>` targets suite 0.1.*, this is 0.2.0": stderr, the
+  does not match ("`<file>` targets suite 0.1.*, this is 1.0.0": stderr, the
   crash log, the first window's status line, never a dialog). A library
   without the symbol is a format plugin only: its formats load and the UI
   symbols are not looked up.
@@ -669,7 +669,8 @@ without one nothing changes.
   from a plugin with `"plugin": true` (`ribbon-read`, `menu-read`,
   `dialog-read`), reads the overlay with `project-overlay`, and
   `uiharness/cases/project-plugin-ui.uit` covers the fixture's.
-- **The fixture** exports the target (`0.1.*` for both hosts) and the UI
+- **The fixture** exports the target (`1.*` for the suite, `0.1.*` for
+  yppxy) and the UI
   symbols with one of everything (see `projcore/tests/plugin_fixture/src/ui.rs`);
   `projcore/tests/plugins.rs` round-trips them through `libloading`, and
   `yppxy/tests/plugins.rs` runs `--command fixture.rename`.

@@ -1,0 +1,79 @@
+{
+  "assets": {
+    "docxy-linux-x86_64": {
+      "sha256": "e493cb7207b80d89aad487c1180ba574fc0b00837c6b98f466296edde80d7d31",
+      "size": 11872360,
+      "target": "linux"
+    },
+    "docxy-office-shims-windows-x86_64.zip": {
+      "sha256": "17477dee995ee770304ae20c7a2b1015aa8bcb72efc1a541f4177905b77d88d1",
+      "size": 4545114,
+      "target": "windows"
+    },
+    "docxy-pdf-linux-x86_64": {
+      "sha256": "71dcf9ff9e11fe88324bbc61c214ca7d5f727b5a7c169153dd2175bba6b78fa1",
+      "size": 10070792,
+      "target": "linux"
+    },
+    "docxy-pdf-windows-x86_64.exe": {
+      "sha256": "e3af07cccb0b8ff1293a0faef38f8879cd064d1289d6d6054c2fc2ea76f57267",
+      "size": 9709056,
+      "target": "windows"
+    },
+    "docxy-suite-linux-x86_64.tar.gz": {
+      "sha256": "2704b845396f1ff4fb8bbb96be260c72ab231742f4ae567f473b5f779d10a1a9",
+      "size": 164834926,
+      "target": "linux"
+    },
+    "docxy-suite-windows-x86_64.zip": {
+      "sha256": "06bc8730dfa455a7a0556a0d378fa813bb5e937513ac8f625b674893d737ff20",
+      "size": 134153371,
+      "target": "windows"
+    },
+    "docxy-windows-x86_64.exe": {
+      "sha256": "94513fdeee1f94f7c674ef153e8b16941bb209306c469d3abe42cd119cf67013",
+      "size": 10193408,
+      "target": "windows"
+    },
+    "xlsxy-linux-x86_64": {
+      "sha256": "6b52a3809591c4d159277805c28a53c98beb37e2aec1445c52a4b3d998726db6",
+      "size": 12012208,
+      "target": "linux"
+    },
+    "xlsxy-windows-x86_64.exe": {
+      "sha256": "b0be2bcbaa74b47fb132d96bcffd8081daca0ce4b129980a7a7a9f6e40494af1",
+      "size": 10349056,
+      "target": "windows"
+    }
+  },
+  "com": {
+    "excel": {
+      "office_clsid": "{00024500-0000-0000-C000-000000000046}",
+      "progids": [
+        "Excel.Application",
+        "Excel.Application.16"
+      ],
+      "server_dll": "xlcomshim.dll",
+      "server_exe": "xlcomshim.exe",
+      "shim_clsid": "{7B3F9E20-4C1A-4E8B-A2D6-9F5C1E0B7A31}",
+      "typelib": "docxy-excel.tlb",
+      "typelib_tool": "mktypelib.exe"
+    },
+    "word": {
+      "office_clsid": "{000209FF-0000-0000-C000-000000000046}",
+      "progids": [
+        "Word.Application",
+        "Word.Application.16"
+      ],
+      "server_dll": "wordcomshim.dll",
+      "server_exe": "wordcomshim.exe",
+      "shim_clsid": "{9C2F4A10-7D33-4B6E-B1A4-2E7C8D5F0A92}",
+      "typelib": "docxy-word.tlb",
+      "typelib_tool": "mkwordtypelib.exe"
+    }
+  },
+  "commit": "d1a4bf7c5df0ef00dcd4378264e52108edbcb311",
+  "format": 1,
+  "repo": "yeroo/docxy",
+  "tag": "v1.0.0-rc.1"
+}

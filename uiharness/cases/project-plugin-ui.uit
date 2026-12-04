@@ -2,7 +2,7 @@
 # fixture (projcore/tests/plugin_fixture, built beside uiharness by
 # `cargo build --release -p uiharness -p plugin_fixture`) into the sandbox's
 # docxy/plugins before the suite starts. Besides its `.fakeproj` format the
-# fixture carries a version target (0.1.*, this host) and the UI symbols
+# fixture carries a version target (suite 1.*, this host) and the UI symbols
 # with one of everything: on the Task tab a group "Fixture" with a large
 # button, a toggle and a two-swatch gallery; a row-menu item after Notes...;
 # a Task Information page with a multiline and a grid; a dialog the button

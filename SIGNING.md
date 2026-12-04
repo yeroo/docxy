@@ -25,10 +25,9 @@ release.
   (`actions/attest-build-provenance`) tying it to the exact commit, workflow,
   and runner that produced it, and a keyless **cosign** signature (`.sig`,
   with its certificate in `.pem`) from the same workflow.
-- The desktop suite and Office-shim zips and the Linux suite tarball are
-  published with a `.sha256` checksum. The Inno Setup installers, the macOS
-  `.dmg` and the macOS command-line tarball are not checksummed or signed
-  yet.
+- The desktop suite and Office-shim zips, the Linux suite tarball, the Inno
+  Setup installers, the macOS `.dmg` and the macOS command-line tarball are
+  published with a `.sha256` checksum. They are not signed yet.
 
 ### Verifying a download
 

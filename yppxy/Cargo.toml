@@ -21,13 +21,13 @@ workspace = true
 
 [dependencies]
 # Commit / last merged PR / build kind, for --version, app-info and the MCP version.
-buildinfo = { version = "0.5.0", path = "../buildinfo" }
+buildinfo = { version = "1.0.0", path = "../buildinfo" }
 dirs = "5"
 opccore = { version = "0.1.0", path = "../opccore" }
 projctl = { version = "0.1.0", path = "../projctl" }
 # The agent control surface (loopback-TCP + newline-JSON), used to drive the
 # live schedule from a sibling agwinterm pane.
-ctlcore = { version = "0.5.0", path = "../ctlcore" }
+ctlcore = { version = "1.0.0", path = "../ctlcore" }
 # Path + version so `yppxy` can be published once `projcore` is on crates.io.
 projcore = { version = "0.1.0", path = "../projcore", features = ["plugins"] }
 # Reads the OLE2 container of legacy binary .mpp files (metadata for now).
@@ -41,8 +41,8 @@ unicode-width = "0.2"
 ribboncore = { version = "0.1.0", path = "../ribboncore" }
 backstagecore = { version = "0.1.0", path = "../backstagecore" }
 # The Project manual F1 shows (#1856): its layout, reader and locator.
-helpdocs = { version = "0.5.0", path = "../helpdocs" }
+helpdocs = { version = "1.0.0", path = "../helpdocs" }
 
 [build-dependencies]
 # Builds docs/manual/project/ into the binary (#1856).
-helpdocs = { version = "0.5.0", path = "../helpdocs" }
+helpdocs = { version = "1.0.0", path = "../helpdocs" }

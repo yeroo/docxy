@@ -89,7 +89,8 @@ the repository root.
     first (`docxy/src/pdf_view/child.rs` `beside`, `docs/claude/pdf-view.md`);
   - the suite's libraries keep their names (loader), and are allow-listed;
   - everything else starts `current_exe` or reads its own folder.
-- No pin is committed until a release carries the Windows zips.
+- The first pin is `pins/v1.0.0-rc.1.json` (#2332), the first release
+  with the Windows zips; `v1.0.0.json` follows the final tag.
   `pins/README.md` says how to make one. CI runs the example's unittests on
   the Linux `test` leg. The Windows installer is checked by hand on Windows:
   compile, install, `.docx` double-click, Word automation through the shims.

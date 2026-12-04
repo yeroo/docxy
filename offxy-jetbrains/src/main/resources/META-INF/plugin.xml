@@ -28,6 +28,9 @@
         round-trip.</p>
     ]]></description>
     <change-notes><![CDATA[
+        <p>1.0.0 &mdash; with docxy 1.0.0: the workbook editor opens
+        .xlsm, .xltx and .xltm and saves each as its own type, and the
+        sheet tab strip names a circular reference.</p>
         <p>0.1.0 &mdash; initial release: native docx editor (editable
         IDE buffer over the docxy engine), native xlsx grid editor
         (formulas, formatting, structural edits), agent control surface

@@ -870,7 +870,7 @@ dependencies = [
 
 [[package]]
 name = "buildinfo"
-version = "0.5.0"
+version = "1.0.0"
 
 [[package]]
 name = "built"
@@ -2005,7 +2005,7 @@ dependencies = [
 
 [[package]]
 name = "ctlcore"
-version = "0.5.0"
+version = "1.0.0"
 
 [[package]]
 name = "ctor"
@@ -2209,14 +2209,14 @@ dependencies = [
 
 [[package]]
 name = "docxcore"
-version = "0.5.0"
+version = "1.0.0"
 dependencies = [
  "opccore",
 ]
 
 [[package]]
 name = "docxy-ext-fixture"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "docxy-suite",
  "gpui",
@@ -2234,7 +2234,7 @@ dependencies = [
 
 [[package]]
 name = "docxy-pdf-engine"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "docxcore",
  "docxy-pdf-wire",
@@ -2255,7 +2255,7 @@ dependencies = [
 
 [[package]]
 name = "docxy-pdf-wire"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "docxcore",
  "serde",
@@ -2264,7 +2264,7 @@ dependencies = [
 
 [[package]]
 name = "docxy-suite"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "buildinfo",
  "ctlcore",
@@ -3765,7 +3765,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "helpdocs"
-version = "0.5.0"
+version = "1.0.0"
 
 [[package]]
 name = "hermit-abi"
@@ -3837,7 +3837,7 @@ dependencies = [
 
 [[package]]
 name = "htmlbundle"
-version = "0.5.0"
+version = "1.0.0"
 
 [[package]]
 name = "http"
@@ -5937,7 +5937,7 @@ dependencies = [
 
 [[package]]
 name = "pdfpages"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "image",
  "pdfcraft-render",
@@ -7016,7 +7016,7 @@ dependencies = [
 
 [[package]]
 name = "ribbonspec"
-version = "0.5.0"
+version = "1.0.0"
 
 [[package]]
 name = "ring"

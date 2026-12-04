@@ -56,7 +56,7 @@
 //! with the six above alone still loads as a format plugin:
 //!
 //! ```c
-//! int32_t  yppx_plugin_target(YppxBuf* out);   // {"suite":"0.1.*","yppxy":"0.1.*","built_against":"<commit>"}
+//! int32_t  yppx_plugin_target(YppxBuf* out);   // {"suite":"1.*","yppxy":"0.1.*","built_against":"<commit>"}
 //! uint32_t yppx_ui_abi(void);                  // returns 1
 //! int32_t  yppx_ui_manifest(YppxBuf* out);     // the UI manifest JSON
 //! int32_t  yppx_ui_state   (const uint8_t* ctx, size_t len, YppxBuf* out);

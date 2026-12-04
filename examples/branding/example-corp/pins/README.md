@@ -18,11 +18,12 @@ python3 tools/rebrand.py pin --tag <tag> --commit <commit> --from-dir DIR -o pin
 Before committing a pin, compare its hashes with the `.sha256` files
 published next to the release files. Never edit a pin by hand.
 
-No pin is committed yet. The first docxy release with all the files this
-example needs is the one after the Windows suite zip and the Office shims zip
-were added to the release workflow:
+`v1.0.0-rc.1.json` is the first pin: docxy's 1.0.0 release candidate, the
+first release with all the files this example needs:
 - the Linux suite tarball (`docxy-suite-linux-x86_64.tar.gz`, with `NOTICE`);
 - `docxy-suite-windows-x86_64.zip`;
 - `docxy-office-shims-windows-x86_64.zip`.
+
+`v1.0.0.json` follows the final `v1.0.0` tag, made the same way.
 
 Earlier releases (v0.5.0 and before) have no portable suite.

@@ -12,6 +12,6 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-docxcore = { version = "0.5.0", path = "../docxcore" }
+docxcore = { version = "1.0.0", path = "../docxcore" }
 # Reads the cmap, advances and names of a face; docxcore stays dependency-free.
 ttf-parser = { version = "0.25", default-features = false, features = ["std"] }
