@@ -45,7 +45,9 @@ jobs:
             SPREADSHEET.md LOOKXY.md VSCODE.md GAP-ANALYSIS.md SIGNING.md \
             CONTRIBUTING.md SECURITY.md CODE_OF_CONDUCT.md docs/suite-control.md \
             docs/integration-plugins.md examples/branding/example-corp/README.md \
-            packaging/linux/README.md
+            packaging/linux/README.md docs/agent-control.md \
+            offxy-jetbrains/README.md offxy-vscode/README.md \
+            wordcomshim/README.md xlcomshim/README.md
       # The rebrand example's pin, build, leak check and installer (#2334):
       # stdlib Python and sh, no toolchain.
       - name: Branding example (examples/branding/example-corp)

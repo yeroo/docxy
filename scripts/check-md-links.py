@@ -23,6 +23,7 @@ Standard library only; runs as `python3` on Linux and `python` on Windows.
 
 import argparse
 import concurrent.futures
+import html
 import re
 import sys
 import urllib.error
@@ -33,10 +34,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 USER_AGENT = "docxy-link-check (+stdlib urllib)"
 
-FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+# Any indentation: a fence inside a list item is indented under it.
+FENCE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
 ATX = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$")
 SETEXT = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
-REF_DEF = re.compile(r"^ {0,3}\[([^\]]+)\]:[ \t]*(<[^>]*>|\S+)")
+# A footnote definition, `[^1]: text`, is not a link.
+REF_DEF = re.compile(r"^ {0,3}\[(?!\^)([^\]]+)\]:[ \t]*(<[^>]*>|\S+)")
+LIST_ITEM = re.compile(r"^[ \t]*([-*+]|\d+[.)])[ \t]")
 HTML_ATTR = re.compile(
     r"<(a|img)\b[^>]*?\b(href|src)\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)",
     re.IGNORECASE,
@@ -92,12 +96,25 @@ def blank_spans(line):
 
 
 def heading_text(raw):
-    """A heading's text as GitHub renders it, for slugging: links and images
-    give their text, code spans their content, emphasis marks go."""
-    s = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", raw)
-    s = re.sub(r"<[^>]+>", "", s)
-    s = s.replace("`", "").replace("*", "")
-    return s.strip()
+    """A heading's text as GitHub renders it, for slugging: code spans give
+    their content as written (`Vec<T>` stays `Vec<T>`); outside them links
+    and images give their text, tags go, entities are decoded, and the
+    emphasis marks `*` and `_` (at a word's edge) go."""
+    out = []
+    for i, part in enumerate(re.split(r"(`+)(.*?)\1", raw)):
+        # re.split with two groups yields text, ticks, code, text, ...
+        kind = i % 3
+        if kind == 1:
+            continue
+        if kind == 2:
+            out.append(part)
+            continue
+        part = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", part)
+        part = re.sub(r"<[^>]+>", "", part)
+        part = html.unescape(part).replace("*", "")
+        part = re.sub(r"(?<![^\W_])_+|_+(?![^\W_])", "", part)
+        out.append(part)
+    return "".join(out).strip()
 
 
 def slug(text):
@@ -118,13 +135,14 @@ def anchors(text):
     raw = text.split("\n")
     headings = []
     for i, line in enumerate(lines):
-        if ATX.match(line):
-            headings.append(ATX.match(raw[i]).group(2) or "")
+        m = ATX.match(raw[i])
+        if m and ATX.match(line):
+            headings.append(m.group(2) or "")
             continue
         m = SETEXT.match(line)
         if m and i > 0 and lines[i - 1].strip() and not ATX.match(lines[i - 1]):
             prev = lines[i - 1]
-            if m.group(1)[0] == "-" and (prev.lstrip().startswith("- ") or "|" in prev):
+            if LIST_ITEM.match(prev) or "|" in prev:
                 continue  # a list item or a table row, not a heading
             headings.append(raw[i - 1].strip())
     for h in headings:
@@ -132,7 +150,7 @@ def anchors(text):
         n = seen.get(base, 0)
         seen[base] = n + 1
         found.add(base if n == 0 else f"{base}-{n}")
-    for m in HTML_ANCHOR.finditer(text):
+    for m in HTML_ANCHOR.finditer("\n".join(lines)):
         found.add(m.group(1).strip("\"'"))
     return found
 
@@ -246,7 +264,10 @@ def status_of(url, timeout):
     last = None
     for method in ("HEAD", "GET"):
         req = urllib.request.Request(
-            url, method=method, headers={"User-Agent": USER_AGENT}
+            url,
+            method=method,
+            # Some hosts (crates.io) answer 404 unless asked for a page.
+            headers={"User-Agent": USER_AGENT, "Accept": "text/html,*/*;q=0.8"},
         )
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:

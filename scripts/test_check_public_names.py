@@ -54,6 +54,15 @@ class CheckTextTests(unittest.TestCase):
         self.assertEqual(cpn.check_text("a.md", text), [])
         self.assertEqual(len(cpn.check_text("a.md", f"see {OWNER}/offxy")), 1)
 
+    def test_other_dev_folders_are_not_the_package_path(self):
+        for text in (
+            f"https://github.dev/{OWNER}/{SECRET}",
+            f"cd ~/dev/{OWNER}/{SECRET}",
+        ):
+            self.assertEqual(len(cpn.check_text("a.md", text)), 1, text)
+        java = f"src/main/java/dev/{OWNER}/offxy/A.java"
+        self.assertEqual(cpn.check_text("a.md", java), [])
+
     def test_a_longer_owner_is_not_the_owner(self):
         self.assertEqual(cpn.check_text("a.md", f"not{OWNER}/{SECRET}"), [])
 
@@ -74,18 +83,27 @@ class CheckTreeTests(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             return cpn.main(["--root", str(root)])
 
-    def test_binary_vendor_and_missing_files_are_skipped(self):
+    def test_binary_vendored_code_and_missing_files_are_skipped(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             bad = f"{OWNER}/{SECRET}".encode()
             (root / "bin.dat").write_bytes(b"\0" + bad)
-            (root / "suite" / "vendor").mkdir(parents=True)
-            (root / "suite" / "vendor" / "x.rs").write_bytes(bad)
+            vendor = root / "suite" / "vendor"
+            (vendor / "gpui_linux").mkdir(parents=True)
+            (vendor / "gpui_linux" / "x.rs").write_bytes(bad)
+            (vendor / "README.md").write_bytes(bad)
             (root / "doc.md").write_bytes(bad)
-            files = ["bin.dat", "suite/vendor/x.rs", "doc.md", "gone.md"]
+            files = [
+                "bin.dat",
+                "suite/vendor/gpui_linux/x.rs",
+                "suite/vendor/README.md",
+                "doc.md",
+                "gone.md",
+            ]
             problems = cpn.check_tree(root, files)
-            self.assertEqual(len(problems), 1)
-            self.assertTrue(problems[0].startswith("doc.md:1: "))
+            self.assertEqual(len(problems), 2)
+            self.assertTrue(problems[0].startswith("suite/vendor/README.md:1: "))
+            self.assertTrue(problems[1].startswith("doc.md:1: "))
 
     def test_main_reads_the_tracked_files_of_a_repository(self):
         with tempfile.TemporaryDirectory() as tmp:

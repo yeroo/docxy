@@ -3,12 +3,13 @@
 
 docxy is public; some of its owner's repositories are not, and none of them
 may be named here. This script checks every text file git tracks (binary
-files, those with a NUL byte, and `suite/vendor/` are skipped), each failure
+files, those with a NUL byte, and the vendored `suite/vendor/gpui_linux/`
+are skipped), each failure
 one line on stdout, exit 1 if any:
 
 1. every `yeroo/<name>` names a repository known to be public (PUBLIC), a
    branch (`yeroo/issue-123-some-slug`, as a merge commit names it), or is the
-   Kotlin package path `dev/yeroo/<name>`;
+   Kotlin package path `kotlin/dev/yeroo/<name>` (or `java/dev/...`);
 2. no name has the shape of an editor's specification repository,
    `<word>-<editor>-spec` (SPEC_SHAPE).
 
@@ -31,11 +32,15 @@ OWNER = "yeroo"
 PUBLIC = {"docxy", "docxy-corpus", "agwinterm", "agworkbench"}
 
 # Paths whose files are someone else's code, copied in.
-SKIP_PREFIXES = ("suite/vendor/",)
+SKIP_PREFIXES = ("suite/vendor/gpui_linux/",)
 
 OWNER_REF = re.compile(
     r"(?<![A-Za-z0-9_.-])" + OWNER + r"/([A-Za-z0-9_.-]+)", re.IGNORECASE
 )
+# A Kotlin or Java source path, `src/main/kotlin/dev/yeroo/offxy/...`: a
+# package, not a repository. Only these exact folders, so a `~/dev/` or a
+# `github.dev` path is still checked.
+PACKAGE_DIRS = ("kotlin/dev/", "java/dev/")
 BRANCH = re.compile(r"issue-\d+(-[a-z0-9-]*)?$", re.IGNORECASE)
 SPEC_SHAPE = re.compile(
     r"\b[a-z0-9]+-(word|excel|project|mail|chat|sheet)-spec\b", re.IGNORECASE
@@ -59,7 +64,7 @@ def check_text(path, text):
             name = ref_name(m.group(1))
             if name.lower() in PUBLIC or BRANCH.match(name):
                 continue
-            if line[: m.start()].endswith("dev/"):
+            if line[: m.start()].endswith(PACKAGE_DIRS):
                 continue
             problems.append(
                 f"{path}:{number}: {OWNER}/{name} is not a known public "

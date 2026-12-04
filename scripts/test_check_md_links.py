@@ -11,6 +11,7 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location(
@@ -37,12 +38,35 @@ class SlugTests(unittest.TestCase):
         self.assertEqual(self.slug("[Linked](x.md) **bold**"), "linked-bold")
         self.assertEqual(self.slug("Ünïcode Wörds"), "ünïcode-wörds")
 
+    def test_emphasis_entities_and_code_spans(self):
+        self.assertEqual(self.slug("The _docxy_ suite"), "the-docxy-suite")
+        self.assertEqual(self.slug("__Bold__ and snake_case"), "bold-and-snake_case")
+        self.assertEqual(self.slug("A &amp; B"), "a--b")
+        self.assertEqual(self.slug("`Vec<T>` type"), "vect-type")
+        self.assertEqual(self.slug("<em>Tagged</em> words"), "tagged-words")
+
+    def test_a_hash_without_a_space_is_not_a_heading(self):
+        self.assertEqual(cml.anchors("#`x`\n#tag\n"), set())
+
     def test_repeated_headings_are_numbered(self):
         text = "# Usage\n\n## Usage\n\n### Usage\n"
         self.assertEqual(cml.anchors(text), {"usage", "usage-1", "usage-2"})
 
     def test_a_hash_line_in_a_fence_is_not_a_heading(self):
         text = f"# Real\n\n{FENCE}sh\n# Headless conversion\n{FENCE}\n"
+        self.assertEqual(cml.anchors(text), {"real"})
+
+    def test_a_fence_indented_under_a_list_item_is_code(self):
+        text = f"- item\n\n  {FENCE}sh\n  # not a heading\n  [no](x.md)\n  {FENCE}\n# Real\n"
+        self.assertEqual(cml.anchors(text), {"real"})
+        self.assertEqual(cml.links(text), [])
+
+    def test_list_items_are_not_setext_headings(self):
+        text = "* star\n---\n\n+ plus\n---\n\n1. one\n===\n\n2) two\n---\n"
+        self.assertEqual(cml.anchors(text), set())
+
+    def test_an_html_anchor_in_code_is_not_an_anchor(self):
+        text = f'`<a id="span">`\n{FENCE}\n<a name="fenced">\n{FENCE}\n<a id="real"></a>\n'
         self.assertEqual(cml.anchors(text), {"real"})
 
     def test_setext_headings_and_html_anchors(self):
@@ -83,6 +107,9 @@ class LinksTests(unittest.TestCase):
         self.assertEqual(self.targets(text), ["e.md"])
         self.assertEqual(cml.links(text)[0][0], 8)
 
+    def test_a_footnote_definition_is_not_a_link(self):
+        self.assertEqual(cml.links("[^1]: a footnote\n[^note]: <b>\n"), [])
+
     def test_reference_definitions_and_html(self):
         text = (
             "[homepage]: https://example.org\n"
@@ -92,6 +119,31 @@ class LinksTests(unittest.TestCase):
             self.targets(text),
             ["https://example.org", "assets/s.png", "docs/x.md#y"],
         )
+
+
+class ExternalTests(unittest.TestCase):
+    def test_a_fetch_asks_for_a_page_and_falls_back_to_get(self):
+        seen = []
+
+        class Answer:
+            status = 200
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def urlopen(req, timeout):
+            seen.append((req.get_method(), req.get_header("Accept")))
+            if req.get_method() == "HEAD":
+                raise cml.urllib.error.HTTPError(req.full_url, 405, "no", {}, None)
+            return Answer()
+
+        with mock.patch.object(cml.urllib.request, "urlopen", urlopen):
+            self.assertEqual(cml.status_of("https://x.invalid/", 5), 200)
+        self.assertEqual([m for m, _ in seen], ["HEAD", "GET"])
+        self.assertTrue(all(a.startswith("text/html") for _, a in seen))
 
 
 class TreeTests(unittest.TestCase):
