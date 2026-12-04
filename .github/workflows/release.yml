@@ -1,16 +1,30 @@
 name: release
 
-# Tag a version to cut a release:  git tag v0.1.0 && git push --tags
+# Tag a version to cut a release:  git tag v1.0.0 && git push --tags
+# A tag with a `-` (v1.0.0-rc.1) makes a pre-release. A tag push builds,
+# signs and attaches the assets; it never publishes to crates.io or the
+# JetBrains Marketplace (#2332). Those are public and irreversible, so they
+# run only from a dispatch on a final tag, which builds nothing else:
+#   gh workflow run release.yml --ref v1.0.0 -f publish=true
+# A dispatch without `publish` on a branch builds every asset as workflow
+# artifacts and attaches nothing.
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish to crates.io and the JetBrains Marketplace (a final v* tag only; builds nothing)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   build:
+    # Not on a publish dispatch: that publishes and rebuilds nothing.
+    if: github.event_name != 'workflow_dispatch' || !inputs.publish
     permissions:
       contents: write # create release + upload assets
       id-token: write # keyless provenance + cosign signing
@@ -123,15 +137,30 @@ jobs:
           name: binaries-${{ matrix.suffix }}
           path: dist/*
 
+      # The release's text: docs/release-notes/v<X.Y.Z>.md for the tag's
+      # version (an -rc tag reads its final version's), else GitHub's notes.
+      - name: Release notes
+        id: notes
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          V="${GITHUB_REF_NAME#v}"; V="${V%%-*}"
+          f="docs/release-notes/v$V.md"
+          if [ -f "$f" ]; then echo "path=$f" >> "$GITHUB_OUTPUT"; else echo "path=" >> "$GITHUB_OUTPUT"; fi
+
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          body_path: ${{ steps.notes.outputs.path }}
+          generate_release_notes: ${{ steps.notes.outputs.path == '' }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: dist/*
 
   vsix:
     name: package VS Code extension
+    # Not on a publish dispatch: that publishes and rebuilds nothing.
+    if: github.event_name != 'workflow_dispatch' || !inputs.publish
     permissions:
       contents: write # attach the .vsix to the release
     runs-on: ubuntu-latest
@@ -169,10 +198,13 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: offxy-vscode/*.vsix
 
   jetbrains:
     name: package JetBrains plugin
+    # Not on a publish dispatch: that publishes and rebuilds nothing.
+    if: github.event_name != 'workflow_dispatch' || !inputs.publish
     permissions:
       contents: write # attach the plugin zip to the release
     runs-on: ubuntu-latest
@@ -204,15 +236,35 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: offxy-jetbrains/build/distributions/*.zip
 
+  # The Marketplace upload, only from a publish dispatch on a final tag (see
+  # the top of this file); the packaging job above never publishes.
+  marketplace:
+    name: publish to JetBrains Marketplace
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') && !github.event.repository.fork
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v6
+
       - name: Publish to JetBrains Marketplace
-        if: startsWith(github.ref, 'refs/tags/')
         env:
           JETBRAINS_MARKETPLACE_TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_TOKEN }}
         working-directory: offxy-jetbrains
-        # The FIRST upload must be manual (Marketplace rule); this step keeps
-        # subsequent tagged releases in sync. Skips cleanly when the token
+        # The FIRST upload must be manual (Marketplace rule); this job keeps
+        # later releases in sync. Skips cleanly when the token
         # secret isn't configured — same stance as the crates.io publish.
         run: |
           if [ -z "${JETBRAINS_MARKETPLACE_TOKEN:-}" ]; then
@@ -221,11 +273,11 @@ jobs:
           fi
           ./gradlew publishPlugin --no-daemon
 
+  # Only from a publish dispatch on a final tag (see the top of this file).
   publish:
     name: publish to crates.io
-    needs: build
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/') && !github.event.repository.fork
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') && !github.event.repository.fork
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -237,42 +289,46 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: |
-          # Cutting a binary release shouldn't fail just because the crates.io
-          # token isn't configured — skip the publish cleanly when it's absent.
-          if [ -z "${CARGO_REGISTRY_TOKEN:-}" ]; then
-            echo "CARGO_REGISTRY_TOKEN not set — skipping crates.io publish."
-            exit 0
-          fi
+          # docxy depends on htmlbundle (editable HTML). Published crates keep
+          # `html-export` off, so `cargo install docxy` needs no wasm target.
+          # docxy and xlsxy stamp their build info (#1023). A crates.io install is not a
+          # checkout of this repository, so buildinfo's build script reports `unknown`.
+          crates="opccore docxcore gridcore htmlbundle buildinfo docxy xlsxy"
           # opccore/gridcore/xlsxy version independently of the docxy release
           # train, so a tag often re-carries versions that are already on
           # crates.io. Publishing those again would hard-fail the job, so each
           # crate is skipped when its exact version is already indexed.
-          publish() {
-            crate="$1"
+          args=()
+          for crate in $crates; do
             ver=$(cargo pkgid -p "$crate" | sed 's/.*[@#]//')
             if curl -fsSL -A "docxy-release-workflow" \
                  "https://crates.io/api/v1/crates/${crate}/${ver}" >/dev/null 2>&1; then
               echo "${crate} ${ver} is already on crates.io — skipping."
-              return 0
+            else
+              args+=(-p "$crate")
             fi
-            cargo publish -p "$crate"
-            # Give crates.io a moment to index before dependents publish.
-            sleep 30
-          }
-          publish opccore
-          publish docxcore
-          publish gridcore
-          # docxy depends on htmlbundle (editable HTML). Published crates keep
-          # `html-export` off, so `cargo install docxy` needs no wasm target.
-          publish htmlbundle
-          # docxy and xlsxy stamp their build info (#1023). A crates.io install is not a
-          # checkout of this repository, so buildinfo's build script reports `unknown`.
-          publish buildinfo
-          publish docxy
-          publish xlsxy
+          done
+          if [ ${#args[@]} -eq 0 ]; then
+            echo "Every crate is already on crates.io."
+            exit 0
+          fi
+          # All or nothing (#2332): package and verify every crate before any
+          # upload, so a crate that cannot publish stops the job before the
+          # others go out.
+          cargo publish --dry-run "${args[@]}"
+          # A dispatch without the token stops after the dry run.
+          if [ -z "${CARGO_REGISTRY_TOKEN:-}" ]; then
+            echo "CARGO_REGISTRY_TOKEN not set — skipping crates.io publish."
+            exit 0
+          fi
+          # One multi-package publish: cargo uploads in dependency order and
+          # waits for each crate to be indexed before its dependents.
+          cargo publish "${args[@]}"
 
   windows-installers:
     name: Windows installers (Inno Setup)
+    # Not on a publish dispatch: that publishes and rebuilds nothing.
+    if: github.event_name != 'workflow_dispatch' || !inputs.publish
     runs-on: windows-latest
     permissions:
       contents: write # attach installers to the release
@@ -372,7 +428,8 @@ jobs:
           Copy-Item -LiteralPath LICENSE, NOTICE $dir
           Compress-Archive -Path $dir -DestinationPath out\docxy-suite-windows-x86_64.zip
           Copy-Item -LiteralPath dist\office-shims.zip out\docxy-office-shims-windows-x86_64.zip
-          foreach ($z in Get-ChildItem out\*.zip) {
+          # A checksum for each installer and zip.
+          foreach ($z in Get-ChildItem out\*.exe, out\*.zip) {
             $h = (Get-FileHash -Algorithm SHA256 -LiteralPath $z.FullName).Hash.ToLower()
             [IO.File]::WriteAllText("$($z.FullName).sha256", "$h  $($z.Name)`n")
             Get-Content "$($z.FullName).sha256"
@@ -385,19 +442,22 @@ jobs:
           path: |
             out/*.exe
             out/*.zip
-            out/*.zip.sha256
+            out/*.sha256
 
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             out/*.exe
             out/*.zip
-            out/*.zip.sha256
+            out/*.sha256
 
   linux-packages:
     name: Linux packages (desktop suite tarball)
+    # Not on a publish dispatch: that publishes and rebuilds nothing.
+    if: github.event_name != 'workflow_dispatch' || !inputs.publish
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -463,12 +523,15 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             out/*.tar.gz
             out/*.tar.gz.sha256
 
   macos-packages:
     name: macOS packages (tarball + .dmg)
+    # Not on a publish dispatch: that publishes and rebuilds nothing.
+    if: github.event_name != 'workflow_dispatch' || !inputs.publish
     runs-on: macos-latest # arm64
     permissions:
       contents: write
@@ -534,7 +597,9 @@ jobs:
           ( cd out && shasum -a 256 docxy-cli-macos-aarch64.tar.gz > docxy-cli-macos-aarch64.tar.gz.sha256 )
 
       - name: Build docxy.app + .dmg
-        run: bash packaging/macos/make-dmg.sh "${{ steps.ver.outputs.version }}"
+        run: |
+          bash packaging/macos/make-dmg.sh "${{ steps.ver.outputs.version }}"
+          ( cd out && shasum -a 256 docxy-suite-macos-aarch64.dmg > docxy-suite-macos-aarch64.dmg.sha256 )
 
       - name: Upload packages
         uses: actions/upload-artifact@v7
@@ -542,13 +607,15 @@ jobs:
           name: macos-packages
           path: |
             out/*.tar.gz
-            out/*.tar.gz.sha256
             out/*.dmg
+            out/*.sha256
 
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             out/*.tar.gz
             out/*.dmg
+            out/*.sha256
