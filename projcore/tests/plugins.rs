@@ -290,7 +290,7 @@ fn the_fixture_is_a_ui_plugin_for_a_matching_host() {
     let dir = fixture_plugin::plugin_dir("projcore-plugin-ui");
     let host = Host {
         name: "suite",
-        version: "0.1.0",
+        version: "1.0.0",
     };
     let loaded = load_plugins_for(std::slice::from_ref(&dir), Some(host));
     assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
@@ -306,6 +306,7 @@ fn the_fixture_is_a_ui_plugin_for_a_matching_host() {
     assert!(info.ui);
     let target = info.target.as_ref().unwrap();
     assert_eq!(target.built_against, "fixture");
+    assert_eq!(target.requirement("suite"), Some("1.*"));
     assert_eq!(target.requirement("yppxy"), Some("0.1.*"));
 
     let ui = &loaded.ui[0];
@@ -1164,13 +1165,13 @@ fn the_version_target_gates_the_library() {
     let dir = fixture_plugin::plugin_dir("projcore-plugin-target");
     let other = Host {
         name: "suite",
-        version: "0.2.0",
+        version: "2.0.0",
     };
     let loaded = load_plugins_for(std::slice::from_ref(&dir), Some(other));
     assert!(loaded.formats.is_empty() && loaded.ui.is_empty() && loaded.plugins.is_empty());
     assert_eq!(loaded.errors.len(), 1);
     assert!(
-        loaded.errors[0].ends_with("targets suite 0.1.*, this is 0.2.0"),
+        loaded.errors[0].ends_with("targets suite 1.*, this is 2.0.0"),
         "{}",
         loaded.errors[0]
     );
@@ -1203,7 +1204,7 @@ fn the_fixture_has_settings_and_may_be_switched_off() {
     let dir = fixture_plugin::plugin_dir("projcore-plugin-settings");
     let host = Host {
         name: "suite",
-        version: "0.1.0",
+        version: "1.0.0",
     };
     let loaded = load_plugins_for(std::slice::from_ref(&dir), Some(host));
     assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
