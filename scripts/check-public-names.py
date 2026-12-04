@@ -7,7 +7,7 @@ files, those with a NUL byte, and `suite/vendor/` are skipped), each failure
 one line on stdout, exit 1 if any:
 
 1. every `yeroo/<name>` names a repository known to be public (PUBLIC), a
-   branch (`yeroo/issue-<n>-...`, as a merge commit names it), or is the
+   branch (`yeroo/issue-123-some-slug`, as a merge commit names it), or is the
    Kotlin package path `dev/yeroo/<name>`;
 2. no name has the shape of an editor's specification repository,
    `<word>-<editor>-spec` (SPEC_SHAPE).
