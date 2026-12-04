@@ -596,7 +596,7 @@ mod tests {
                 }
             }
         }
-        // The fetched corpus (yeroo/mpp-corpus) provides only `snapshots/`: 47
+        // The fetched corpus (corpus/tools/fetch-mpp-corpus.*) provides only `snapshots/`: 47
         // eligible pairs today. The other folders are generated locally with
         // Project (corpus/tools/gen_mpp_task_field_cases.py) and are checked on
         // top when present, so they cannot be what this guard counts on. Fewer

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A VSTO AddIn for MS Project that generates a cumulative 46-step corpus of real `.mpp` + MSPDI `.xml` snapshot pairs, published as release zips from a new private `mpp-corpus` GitHub repo, fetchable into docxy's gitignored `corpus/mpp/`.
+**Goal:** A VSTO AddIn for MS Project that generates a cumulative 46-step corpus of real `.mpp` + MSPDI `.xml` snapshot pairs, published as release zips from a new private corpus repository, fetchable into docxy's gitignored `corpus/mpp/`.
 
 **Architecture:** All generation logic lives in `MppCorpus.Core` (plain .NET Framework 4.8 class library, typed against the MS Project PIA): a data-driven catalog of 46 `CorpusStep`s applied cumulatively to one live project, a `CorpusBuilder` that saves a `.mpp` + `.xml` pair after every step and records captured state into `manifest.json`. A console `MppCorpus.Runner` drives it headlessly for development; the VSTO `MppCorpus.AddIn` is a thin ribbon button + progress/abort dialog over the same `CorpusBuilder`.
 
@@ -13,11 +13,11 @@
 ## Global Constraints
 
 - Target framework **net48** everywhere; C# with `LangVersion` `latest`.
-- Pinned project start: **Monday 2025-01-06 08:00**; pinned author string `mpp-corpus generator`; no volatile content (no `DateTime.Now`, no machine names).
+- Pinned project start: **Monday 2025-01-06 08:00**; pinned author string `corpus generator`; no volatile content (no `DateTime.Now`, no machine names).
 - Step list is **pinned at 46 steps** with the exact slugs from the spec; adjacent snapshots must differ by exactly one feature.
 - Snapshot naming: `NN-slug.mpp` / `NN-slug.xml` (`NN` = zero-padded index).
 - Any step failure **stops generation** with an error naming the step; already-written snapshots stay on disk.
-- New repo is **private**: `yeroo/mpp-corpus` at `C:\Users\boris_kudriashov\Source\mpp-corpus`.
+- New repo is **private**: `<corpus-repo>` at `<corpus-repo>`.
 - MS Project automation needs the **interactive desktop**; MS Project strings assume an **English (en-US) Project UI** (duration units `ed`, rates `50/h`).
 - Non-goals: no MPP8/MPP9 generation, no CI generation, no decoding work.
 - docxy-side changes go on the `claude/yppxy-project` branch.
@@ -76,15 +76,15 @@ Expected: a dotnet version (if missing: `winget install Microsoft.DotNet.SDK.8`)
 
 ---
 
-### Task 2: Create the private mpp-corpus repo and scaffold
+### Task 2: Create the private corpus repo and scaffold
 
 **Files:**
-- Create: `C:\Users\boris_kudriashov\Source\mpp-corpus\README.md`
-- Create: `C:\Users\boris_kudriashov\Source\mpp-corpus\.gitignore`
-- Create: `C:\Users\boris_kudriashov\Source\mpp-corpus\snapshots\.gitkeep`
+- Create: `<corpus-repo>\README.md`
+- Create: `<corpus-repo>\.gitignore`
+- Create: `<corpus-repo>\snapshots\.gitkeep`
 
 **Interfaces:**
-- Produces: the private GitHub repo `yeroo/mpp-corpus` with `main` pushed; local clone at `C:\Users\boris_kudriashov\Source\mpp-corpus` (all later tasks work there).
+- Produces: the private GitHub repo `<corpus-repo>` with `main` pushed; local clone at `<corpus-repo>` (all later tasks work there).
 
 - [ ] **Step 1: Create the local repo and scaffold files**
 
@@ -99,7 +99,7 @@ obj/
 
 `README.md`:
 ```markdown
-# mpp-corpus (private)
+# <corpus-repo> (private)
 
 A generated corpus of real Microsoft Project `.mpp` files for developing the
 `mppread` decoder (yeroo/docxy). One project is built cumulatively, one feature
@@ -128,9 +128,9 @@ install; the contents are ours. The repo stays private out of caution.
 
 Run:
 ```powershell
-New-Item -ItemType Directory -Force "C:\Users\boris_kudriashov\Source\mpp-corpus\snapshots" | Out-Null
-New-Item -ItemType File "C:\Users\boris_kudriashov\Source\mpp-corpus\snapshots\.gitkeep" | Out-Null
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" init -b main
+New-Item -ItemType Directory -Force "<corpus-repo>\snapshots" | Out-Null
+New-Item -ItemType File "<corpus-repo>\snapshots\.gitkeep" | Out-Null
+git -C "<corpus-repo>" init -b main
 ```
 (Then write the two files above with the exact content shown.)
 
@@ -138,14 +138,14 @@ git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" init -b main
 
 Run:
 ```powershell
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" add -A
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" commit -m "scaffold: private .mpp corpus repo"
-gh repo create yeroo/mpp-corpus --private --source "C:\Users\boris_kudriashov\Source\mpp-corpus" --push --description "Generated MS Project .mpp corpus for mppread (private)"
+git -C "<corpus-repo>" add -A
+git -C "<corpus-repo>" commit -m "scaffold: private .mpp corpus repo"
+gh repo create <corpus-repo> --private --source "<corpus-repo>" --push --description "Generated MS Project .mpp corpus for mppread (private)"
 ```
 
 - [ ] **Step 3: Verify**
 
-Run: `gh repo view yeroo/mpp-corpus --json isPrivate,defaultBranchRef`
+Run: `gh repo view <corpus-repo> --json isPrivate,defaultBranchRef`
 Expected: `"isPrivate": true`, default branch `main`.
 
 ---
@@ -162,7 +162,7 @@ Expected: `"isPrivate": true`, default branch `main`.
 - Test: `addin/MppCorpus.Core.Tests/NamingTests.cs`
 - Test: `addin/MppCorpus.Core.Tests/ManifestTests.cs`
 
-(All paths in Tasks 3–12 are relative to `C:\Users\boris_kudriashov\Source\mpp-corpus\`.)
+(All paths in Tasks 3–12 are relative to `<corpus-repo>\`.)
 
 **Interfaces:**
 - Produces: `Naming.SnapshotName(int index, string slug) -> string` (`"06-unicode-name"`); manifest model types `CorpusManifest`, `StepRecord`, `ProjectState`, `TaskState`, `LinkState`, `ResourceState`, `AssignmentState`; `ManifestWriter.ToJson(CorpusManifest) -> string`.
@@ -379,8 +379,8 @@ Expected: PASS (4 tests).
 - [ ] **Step 6: Commit**
 
 ```powershell
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" add -A
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" commit -m "core: snapshot naming + manifest model (TDD)"
+git -C "<corpus-repo>" add -A
+git -C "<corpus-repo>" commit -m "core: snapshot naming + manifest model (TDD)"
 ```
 
 ---
@@ -508,8 +508,8 @@ Expected: PASS (9 tests).
 - [ ] **Step 5: Commit**
 
 ```powershell
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" add -A
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" commit -m "core: pinned 46-step catalog skeleton (TDD)"
+git -C "<corpus-repo>" add -A
+git -C "<corpus-repo>" commit -m "core: pinned 46-step catalog skeleton (TDD)"
 ```
 
 ---
@@ -741,8 +741,8 @@ Expected: build succeeds, all tests still PASS. (No COM run yet — every `Apply
 - [ ] **Step 5: Commit**
 
 ```powershell
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" add -A
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" commit -m "core: CorpusBuilder + StateCapture + headless runner"
+git -C "<corpus-repo>" add -A
+git -C "<corpus-repo>" commit -m "core: CorpusBuilder + StateCapture + headless runner"
 ```
 
 ---
@@ -805,7 +805,7 @@ new CorpusStep(1, "empty",
         app.FileNew();
         var p = P(app);
         p.ProjectStart = Start;
-        ((dynamic)p.BuiltinDocumentProperties)["Author"].Value = "mpp-corpus generator";
+        ((dynamic)p.BuiltinDocumentProperties)["Author"].Value = "corpus generator";
     }),
 new CorpusStep(2, "properties",
     "title, subject, author, company, comments",
@@ -844,8 +844,8 @@ Expected: CFB container parses; metadata prints (Title/Author from steps 1–2 i
 - [ ] **Step 5: Commit**
 
 ```powershell
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" add -A
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" commit -m "steps: shell group (01 empty, 02 properties); first end-to-end run"
+git -C "<corpus-repo>" add -A
+git -C "<corpus-repo>" commit -m "steps: shell group (01 empty, 02 properties); first end-to-end run"
 ```
 
 ---
@@ -974,8 +974,8 @@ Expected: matches for all four (the unicode name, the split task, the elapsed ta
 - [ ] **Step 4: Commit**
 
 ```powershell
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" add -A
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" commit -m "steps: task-feature group (03-23)"
+git -C "<corpus-repo>" add -A
+git -C "<corpus-repo>" commit -m "steps: task-feature group (03-23)"
 ```
 
 ---
@@ -1036,8 +1036,8 @@ Expected: exit 0; both lag values found — MSPDI stores lag in **tenths of a mi
 - [ ] **Step 3: Commit**
 
 ```powershell
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" add -A
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" commit -m "steps: link group (24-30) incl. lag/lead oracle pair"
+git -C "<corpus-repo>" add -A
+git -C "<corpus-repo>" commit -m "steps: link group (24-30) incl. lag/lead oracle pair"
 ```
 
 ---
@@ -1099,8 +1099,8 @@ Expected: exit 0; both names appear in the MSPDI calendar section.
 - [ ] **Step 3: Commit**
 
 ```powershell
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" add -A
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" commit -m "steps: calendar group (31-33)"
+git -C "<corpus-repo>" add -A
+git -C "<corpus-repo>" commit -m "steps: calendar group (31-33)"
 ```
 
 ---
@@ -1155,8 +1155,8 @@ Expected: exit 0; all three appear. `manifest.json` step 36 state shows three re
 - [ ] **Step 3: Commit**
 
 ```powershell
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" add -A
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" commit -m "steps: resource group (34-38)"
+git -C "<corpus-repo>" add -A
+git -C "<corpus-repo>" commit -m "steps: resource group (34-38)"
 ```
 
 ---
@@ -1225,8 +1225,8 @@ Expected: exit 0; matches found; `manifest.json` step 40 shows two 0.5-unit assi
 - [ ] **Step 3: Commit**
 
 ```powershell
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" add -A
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" commit -m "steps: assignment group (39-43)"
+git -C "<corpus-repo>" add -A
+git -C "<corpus-repo>" commit -m "steps: assignment group (39-43)"
 ```
 
 ---
@@ -1280,8 +1280,8 @@ Expected: baseline blocks and both percent-complete values present.
 - [ ] **Step 4: Commit**
 
 ```powershell
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" add -A
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" commit -m "steps: tracking group (44-46); full 46-step generation works headlessly"
+git -C "<corpus-repo>" add -A
+git -C "<corpus-repo>" commit -m "steps: tracking group (44-46); full 46-step generation works headlessly"
 ```
 
 ---
@@ -1301,7 +1301,7 @@ git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" commit -m "steps: tracking 
 
 - [ ] **Step 1: Scaffold via the VS template** (interactive, one-time — the VSTO project system's generated plumbing is not worth hand-authoring)
 
-In Visual Studio 2022: **File ▸ New ▸ Project ▸ search "Project VSTO Add-in" (C#)** → name `MppCorpus.AddIn`, location `C:\Users\boris_kudriashov\Source\mpp-corpus\addin\`, **Place solution and project in the same directory: off**, then close VS. Delete the extra `.sln` the wizard made (keep ours) and run from `addin\`:
+In Visual Studio 2022: **File ▸ New ▸ Project ▸ search "Project VSTO Add-in" (C#)** → name `MppCorpus.AddIn`, location `<corpus-repo>\addin\`, **Place solution and project in the same directory: off**, then close VS. Delete the extra `.sln` the wizard made (keep ours) and run from `addin\`:
 ```powershell
 dotnet sln add MppCorpus.AddIn
 ```
@@ -1370,11 +1370,11 @@ namespace MppCorpus.AddIn
                         CorpusBuilder.Run(Globals.ThisAddIn.Application, snapshotsDir, manifestPath,
                             report: msg => form.Report(msg),
                             cancelled: () => form.CancelRequested);
-                        MessageBox.Show("Corpus generated: " + snapshotsDir, "mpp-corpus");
+                        MessageBox.Show("Corpus generated: " + snapshotsDir, "corpus");
                     }
                     catch (Exception ex)
                     {
-                        MessageBox.Show(ex.Message, "mpp-corpus generation FAILED",
+                        MessageBox.Show(ex.Message, "corpus generation FAILED",
                             MessageBoxButtons.OK, MessageBoxIcon.Error);
                     }
                 }
@@ -1434,8 +1434,8 @@ Temporarily this is a full run — the button has no `--through`; that's fine, c
 - [ ] **Step 5: Commit**
 
 ```powershell
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" add -A
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" commit -m "addin: VSTO ribbon (Corpus > Generate corpus) + progress/abort dialog"
+git -C "<corpus-repo>" add -A
+git -C "<corpus-repo>" commit -m "addin: VSTO ribbon (Corpus > Generate corpus) + progress/abort dialog"
 ```
 
 ---
@@ -1445,15 +1445,15 @@ git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" commit -m "addin: VSTO ribb
 **Files:**
 - Create: `snapshots/*.mpp`, `snapshots/*.xml` (92 files), `manifest.json` (repo root)
 
-- [ ] **Step 1: Generate into the repo** via the ribbon (pick `C:\Users\boris_kudriashov\Source\mpp-corpus` as the output folder — `snapshots/` and `manifest.json` land per repo layout). Runner fallback: `MppCorpus.Runner.exe --out C:\Users\boris_kudriashov\Source\mpp-corpus\snapshots`.
+- [ ] **Step 1: Generate into the repo** via the ribbon (pick `<corpus-repo>` as the output folder — `snapshots/` and `manifest.json` land per repo layout). Runner fallback: `MppCorpus.Runner.exe --out <corpus-repo>\snapshots`.
 
 - [ ] **Step 2: mppread verification** (docxy checkout, usual vcvars env)
 
 Run (from `C:\Users\boris_kudriashov\Source\docxy`):
 ```powershell
-cargo run -p mppread --example streams   -- ..\mpp-corpus\snapshots\46-progress.mpp
-cargo run -p mppread --example inspect   -- ..\mpp-corpus\snapshots\46-progress.mpp
-cargo run -p mppread --example tasknames -- ..\mpp-corpus\snapshots\46-progress.mpp
+cargo run -p mppread --example streams   -- ..\<corpus-repo>\snapshots\46-progress.mpp
+cargo run -p mppread --example inspect   -- ..\<corpus-repo>\snapshots\46-progress.mpp
+cargo run -p mppread --example tasknames -- ..\<corpus-repo>\snapshots\46-progress.mpp
 ```
 Expected: container + storage tree + metadata parse on all three. Task-name decode may fail (newest-generation MPP is a known gap — record what happens; that record is the starting point for the cloud session's decode work). Repeat `streams` on `01-empty.mpp` and `24-link-fs.mpp`.
 
@@ -1461,23 +1461,23 @@ Expected: container + storage tree + metadata parse on all three. Task-name deco
 
 Run:
 ```powershell
-cargo run -p mppread --example inspect -- ..\mpp-corpus\snapshots\27-link-sf.mpp  > "$env:TEMP\27.tree"
-cargo run -p mppread --example inspect -- ..\mpp-corpus\snapshots\28-link-lag.mpp > "$env:TEMP\28.tree"
+cargo run -p mppread --example inspect -- ..\<corpus-repo>\snapshots\27-link-sf.mpp  > "$env:TEMP\27.tree"
+cargo run -p mppread --example inspect -- ..\<corpus-repo>\snapshots\28-link-lag.mpp > "$env:TEMP\28.tree"
 git diff --no-index "$env:TEMP\27.tree" "$env:TEMP\28.tree"
 ```
 Expected: a small, readable stream-level diff — the link/lag-bearing streams change, metadata streams show only timestamp noise.
 
 - [ ] **Step 4: Oracle round-trip in yppxy**
 
-Run: `cargo run -p yppxy -- ..\mpp-corpus\snapshots\46-progress.xml`
+Run: `cargo run -p yppxy -- ..\<corpus-repo>\snapshots\46-progress.xml`
 Expected: yppxy opens the MSPDI file with 40+ tasks, the WBS tree, and links visible. Quit with `q`.
 
 - [ ] **Step 5: Commit the corpus**
 
 ```powershell
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" add -A
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" commit -m "corpus: full 46-step snapshot set + manifest (Project 16.0)"
-git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" push
+git -C "<corpus-repo>" add -A
+git -C "<corpus-repo>" commit -m "corpus: full 46-step snapshot set + manifest (Project 16.0)"
+git -C "<corpus-repo>" push
 ```
 
 ---
@@ -1488,17 +1488,17 @@ git -C "C:\Users\boris_kudriashov\Source\mpp-corpus" push
 
 Run:
 ```powershell
-$repo = "C:\Users\boris_kudriashov\Source\mpp-corpus"
-Compress-Archive -Path "$repo\snapshots", "$repo\manifest.json" -DestinationPath "$repo\mpp-corpus-snapshots-v0.1.0.zip" -Force
-gh release create v0.1.0 "$repo\mpp-corpus-snapshots-v0.1.0.zip" --repo yeroo/mpp-corpus --title "Corpus v0.1.0 (46 steps, Project 16.0)" --notes "Cumulative 46-step .mpp + MSPDI snapshot corpus. See manifest.json for per-step expected values."
-Remove-Item "$repo\mpp-corpus-snapshots-v0.1.0.zip"
+$repo = "<corpus-repo>"
+Compress-Archive -Path "$repo\snapshots", "$repo\manifest.json" -DestinationPath "$repo\corpus-snapshots-v0.1.0.zip" -Force
+gh release create v0.1.0 "$repo\corpus-snapshots-v0.1.0.zip" --repo <corpus-repo> --title "Corpus v0.1.0 (46 steps, Project 16.0)" --notes "Cumulative 46-step .mpp + MSPDI snapshot corpus. See manifest.json for per-step expected values."
+Remove-Item "$repo\corpus-snapshots-v0.1.0.zip"
 ```
 
 - [ ] **Step 2: Verify the asset downloads with auth**
 
 Run:
 ```powershell
-gh release download v0.1.0 --repo yeroo/mpp-corpus --pattern "*.zip" --dir "$env:TEMP\corpus-dl" --clobber
+gh release download v0.1.0 --repo <corpus-repo> --pattern "*.zip" --dir "$env:TEMP\corpus-dl" --clobber
 Get-ChildItem "$env:TEMP\corpus-dl"
 ```
 Expected: the zip downloads (auth via gh); contains `snapshots/` + `manifest.json`.
@@ -1522,9 +1522,9 @@ Expected: the zip downloads (auth via gh); contains `snapshots/` + `manifest.jso
 # Fetch the generated .mpp corpus (private repo — needs gh auth or GITHUB_TOKEN).
 set -euo pipefail
 cd "$(dirname "$0")/../mpp"
-gh release download --repo yeroo/mpp-corpus --pattern 'mpp-corpus-snapshots-*.zip' --clobber
-unzip -o mpp-corpus-snapshots-*.zip
-rm -f mpp-corpus-snapshots-*.zip
+gh release download --repo <corpus-repo> --pattern 'corpus-snapshots-*.zip' --clobber
+unzip -o corpus-snapshots-*.zip
+rm -f corpus-snapshots-*.zip
 echo "corpus fetched into $(pwd)/snapshots"
 ```
 
@@ -1533,8 +1533,8 @@ echo "corpus fetched into $(pwd)/snapshots"
 # Fetch the generated .mpp corpus (private repo - needs gh auth or GITHUB_TOKEN).
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..\mpp")
-gh release download --repo yeroo/mpp-corpus --pattern "mpp-corpus-snapshots-*.zip" --clobber
-Get-ChildItem "mpp-corpus-snapshots-*.zip" | ForEach-Object {
+gh release download --repo <corpus-repo> --pattern "corpus-snapshots-*.zip" --clobber
+Get-ChildItem "corpus-snapshots-*.zip" | ForEach-Object {
     Expand-Archive $_.FullName -DestinationPath . -Force
     Remove-Item $_.FullName
 }
@@ -1546,7 +1546,7 @@ Write-Host "corpus fetched into $(Get-Location)\snapshots"
 ```markdown
 ## The generated corpus (preferred)
 
-There is now a **self-generated corpus**: yeroo/mpp-corpus (private) builds one
+There is now a **self-generated corpus**: <corpus-repo> (private) builds one
 project cumulatively in real MS Project — one feature per step, 46 steps — and
 saves a `NN-slug.mpp` + `NN-slug.xml` (MSPDI oracle) pair after every step, so
 adjacent snapshots differ by exactly one feature and every binary has a

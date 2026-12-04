@@ -3,8 +3,9 @@
 This document covers the project-scheduling side of the workspace: the
 `projcore` engine, the `yppxy` terminal app, and the `mppread` legacy reader —
 the `mpp → yppx` third of the `doc → docx`, `xls → xlsx`, **`mpp → yppx`**
-trilogy. For the spreadsheet side see [SPREADSHEET.md](SPREADSHEET.md); for the
-apps and keys see the [README](README.md).
+trilogy. For the spreadsheet side see [SPREADSHEET.md](SPREADSHEET.md); for
+yppxy's keys see [yppxy keys](#yppxy-keys) below; for the desktop suite's
+Project tabs and the other apps see the [README](README.md).
 
 ## The idea
 
@@ -28,6 +29,45 @@ reads/writes MSPDI, and keeps its own native package, `.yppx`.
   ribbon/backstage UX as docxy/xlsxy.
 - **`mppread`** — `std`-only reader of MS Project `.mpp` files, on top of
   `opccore`'s OLE2 Compound File (MS-CFB) reader.
+
+## yppxy keys
+
+Like docxy and xlsxy, yppxy has the same **ribbon** — with Microsoft Project's
+tabs, groups and command names (File · Task · Resource · Report · Project ·
+View · Help, e.g. Project › Schedule › Set Baseline; `F9` to engage) — the same **File
+backstage** (`Alt-F`: New / Open / Info / Save / Save As / Export / Exit with a
+folder browser and live preview), a start screen, a light/dark theme toggle
+(the `◐ Theme` button at the right of the tab strip, or `T`), and mouse support. Try it:
+`yppxy corpus/mspdi/10-summary.xml`.
+
+| Keys | Action |
+|------|--------|
+| ↑ ↓ · j / k · g / G | move the selection (top / bottom) |
+| ← → · h / l | scroll the Gantt timeline |
+| n · Insert | add a task below (`1 day?` unless the plan's `NewTasksEstimated` is off; inserted into a finish-to-start chain, it is linked in when the plan's `Autolink` is on, the default) |
+| N | insert a blank row above (typing into it makes a task) |
+| x · Delete | delete the task (a summary asks first, then takes its subtasks) |
+| Tab · Shift-Tab | indent / outdent (auto-forms summary tasks) |
+| Enter · F2 | rename the task |
+| d | set duration (`3d` / `4h` / `2w`) |
+| p | add a predecessor by task ID |
+| c | set a date constraint (`SNET 2026-03-05`, `MSO …`, `none`) |
+| a | assign a resource to the task (created on first use; `Name[25%]` sets units, `Cement[5 tons]` a material quantity; empty clears) |
+| b | set the baseline (planned-vs-current variance in the header) |
+| L | toggle resource leveling (delay bars to fit resource capacity) |
+| m | switch the task between Manually Scheduled (📌, pinned at its current dates) and Auto Scheduled |
+| M | switch the plan's mode for new tasks (the status line's `New Tasks: …`; click it too) |
+| T | toggle the light / dark theme |
+| Ctrl-F · F3 | find task by name · repeat |
+| Ctrl-Z · Ctrl-Y | undo · redo |
+| F1 | help: the manual's page for the ribbon tab (Tab · Enter follow links, Backspace back, c contents, Esc closes) |
+| F9 · Alt-F | engage the ribbon · open the File menu |
+| Ctrl-S · Ctrl-E | save · export a Markdown Gantt |
+| Ctrl-Q · q | quit (q warns on unsaved changes) |
+| mouse | click a tab/button, click a task row, wheel to scroll/pan |
+
+Launch with `--vim` for a modal mode (`:w`/`:q`/`:wq`/`:q!`, `u` undo, `/`
+search). The light/dark theme persists between sessions.
 
 ## `projcore` layers
 

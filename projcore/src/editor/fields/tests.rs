@@ -985,7 +985,7 @@ fn status_rule_matches_the_oracle_transitions() {
     // The x-status oracle's tasks, resume points and transition instants,
     // transcribed from corpus/mpp/snapshots/extras.json (key x-status) and
     // corpus/mpp/snapshots/x-status-sweep.json (key transitions), measured by
-    // Project 2024 over COM (yeroo/mpp-corpus 644e3a9). Resume points: a
+    // Project 2024 over COM (generated corpus 644e3a9). Resume points: a
     // started task's stored resume snapped to the next working start (S:
     // Resume 3/10 17:00 -> 3/11 08:00); a 0% task's raw Start (M, at 17:00,
     // never snapped).
@@ -1241,7 +1241,7 @@ fn status_matches_project_on_the_x_status_corpus() {
     // Expected Status for x-status.xml (StatusDate 2026-03-10T17:00) and
     // x-status-nodate.xml (no StatusDate, CurrentDate 2026-03-13T17:00),
     // transcribed from corpus/mpp/snapshots/extras.json key x-status.status
-    // (Project 2024 over COM, yeroo/mpp-corpus 644e3a9).
+    // (Project 2024 over COM, generated corpus 644e3a9).
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../corpus/mpp/snapshots");
     if !dir.join("x-status.xml").exists() {
         eprintln!("SKIPPED: corpus/mpp/snapshots/x-status.xml absent");

@@ -469,14 +469,14 @@ mod tests {
     #[test]
     fn plugin_file_names_need_the_prefix_and_the_platform_extension() {
         let ext = std::env::consts::DLL_SUFFIX;
-        assert!(is_plugin_file(&format!("docxy_ext_mail{ext}")));
+        assert!(is_plugin_file(&format!("docxy_ext_example{ext}")));
         assert_eq!(
-            is_plugin_file(&format!("libdocxy_ext_mail{ext}")),
+            is_plugin_file(&format!("libdocxy_ext_example{ext}")),
             !cfg!(windows)
         );
-        assert!(!is_plugin_file(&format!("docxy_mail{ext}")));
-        assert!(!is_plugin_file("docxy_ext_mail.txt"));
-        assert!(!is_plugin_file("docxy_ext_mail"));
+        assert!(!is_plugin_file(&format!("docxy_example{ext}")));
+        assert!(!is_plugin_file("docxy_ext_example.txt"));
+        assert!(!is_plugin_file("docxy_ext_example"));
     }
 
     fn registrar(mail: bool, kind: &str, namespace: &str) -> ext::Registrar {

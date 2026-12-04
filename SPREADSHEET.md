@@ -4,8 +4,10 @@ A terminal editor for Microsoft Excel `.xlsx` workbooks, built on a headless,
 near-complete Excel **calculation engine**. Sibling of `docxy` (same repo, same
 philosophy: dependency-free cores, thin TUI shells, lossless round-trips).
 
-> **Name / crate / binary:** `xlsxy` (so `cargo install xlsxy` installs the
-> `xlsxy` command). The engine lives in the `gridcore` library crate.
+> **Name / crate / binary:** `xlsxy` (so `cargo install --git
+> https://github.com/yeroo/docxy xlsxy` installs the `xlsxy` command). The
+> engine lives in the `gridcore` library crate, which also runs the desktop
+> suite's workbook tabs (see the [README](README.md#the-desktop-suite)).
 
 Unlike docxy — where the terminal view is deliberately a *reduced* rendering —
 xlsxy's ambition is **calculation fidelity**: the goal is near-100% of Excel as

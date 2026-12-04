@@ -184,8 +184,8 @@ fn a_launched_instance_ignores_the_pane_it_was_started_from() {
     exercise(app, "launched");
 }
 
-/// Not through the launcher (the spec repos' `desk_launch.ps1` inherits the
-/// whole environment): the fakes reach the suite, which must ignore them.
+/// Not through a desktop launcher script (one inherits the whole
+/// environment): the fakes reach the suite, which must ignore them.
 #[test]
 #[ignore = "requires a built suite and an interactive desktop"]
 fn an_instance_that_inherits_the_pane_variables_ignores_them() {

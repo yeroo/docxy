@@ -34,6 +34,20 @@ jobs:
       - name: CLAUDE.md budget and area-note index
         if: runner.os == 'Linux'
         run: python3 scripts/check-claude-md.py
+      # No private repository named in any tracked file, and the README and
+      # the docs it leads to with working links and anchors (#2331). The
+      # network is not asked: `--external` is for a person's run.
+      - name: Public names and Markdown links
+        if: runner.os == 'Linux'
+        run: |
+          python3 scripts/check-public-names.py
+          python3 scripts/check-md-links.py README.md ARCHITECTURE.md PROJECT.md \
+            SPREADSHEET.md LOOKXY.md VSCODE.md GAP-ANALYSIS.md SIGNING.md \
+            CONTRIBUTING.md SECURITY.md CODE_OF_CONDUCT.md docs/suite-control.md \
+            docs/integration-plugins.md examples/branding/example-corp/README.md \
+            packaging/linux/README.md docs/agent-control.md \
+            offxy-jetbrains/README.md offxy-vscode/README.md \
+            wordcomshim/README.md xlcomshim/README.md
       # The rebrand example's pin, build, leak check and installer (#2334):
       # stdlib Python and sh, no toolchain.
       - name: Branding example (examples/branding/example-corp)

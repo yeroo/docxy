@@ -1,5 +1,5 @@
-# Fetch the generated .mpp corpus from the private github.com/yeroo/mpp-corpus
-# repo into corpus/mpp/ (git-ignored here -- see corpus/mpp/.gitignore).
+# Fetch the generated .mpp corpus, a separate non-public repository, into
+# corpus/mpp/ (git-ignored here -- see corpus/mpp/.gitignore).
 #
 # Mirrors the docxy-corpus clone pattern documented in corpus/README.md:
 # shallow-clone the separate repo to a temp dir, copy the payload in, discard
@@ -7,31 +7,37 @@
 # mppread's real-file tests and manual corpus exploration use it.
 #
 # Usage (from anywhere):
+#   $env:MPP_CORPUS_URL = '<clone URL of the corpus repository>'
 #   corpus/tools/fetch-mpp-corpus.ps1
 #
-# Requires: git, with credentials that can read the PRIVATE mpp-corpus repo
+# Requires: git, with credentials that can read the corpus repository
 # (it's plain first-party content kept private out of caution, not public).
 # Anonymous HTTPS access will fail. Easiest setup: `gh auth login` once, then
 # `gh auth setup-git` so plain `git clone https://...` picks up the token.
 
 $ErrorActionPreference = "Stop"
 
-$RepoUrl = "https://github.com/yeroo/mpp-corpus.git"
+$RepoUrl = $env:MPP_CORPUS_URL
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot = Resolve-Path (Join-Path $ScriptDir "..\..")
 $DestDir = Join-Path $RepoRoot "corpus\mpp"
+
+if (-not $RepoUrl) {
+    Write-Host "error: set MPP_CORPUS_URL to the corpus repository's clone URL and re-run." -ForegroundColor Red
+    exit 1
+}
 
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     Write-Error "git is not on PATH -- install git and re-run."
     exit 1
 }
 
-$TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("mpp-corpus-fetch-" + [System.Guid]::NewGuid().ToString("N"))
+$TmpDir = Join-Path ([System.IO.Path]::GetTempPath()) ("mpp-fetch-" + [System.Guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $TmpDir -Force | Out-Null
 
 try {
     Write-Host "Cloning $RepoUrl (shallow, depth 1) ..."
-    $cloneDir = Join-Path $TmpDir "mpp-corpus"
+    $cloneDir = Join-Path $TmpDir "corpus"
     $cloneLog = & git clone --depth 1 --quiet $RepoUrl $cloneDir 2>&1
     if ($LASTEXITCODE -ne 0) {
         # Guidance must print BEFORE any error is raised: with
@@ -41,7 +47,7 @@ try {
         Write-Host ""
         Write-Host "error: could not clone $RepoUrl." -ForegroundColor Red
         Write-Host ""
-        Write-Host "This repo is PRIVATE (first-party content, kept private out of caution)."
+        Write-Host "The corpus repository is not public (first-party content, kept private out of caution)."
         Write-Host "Anonymous access will not work -- you need credentials with read access:"
         Write-Host "  gh auth login          # once, if you haven't already"
         Write-Host "  gh auth setup-git       # lets plain ``git clone https://...`` use the gh token"

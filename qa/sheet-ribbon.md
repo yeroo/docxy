@@ -76,7 +76,7 @@ nothing or is not saved, or a placeholder looks like it ran.
 
 ## Narrowing the window collapses ribbon groups and every command stays reachable
 
-**Guards:** APP-025 (docxy-excel-spec `docs/spec/application.md`) and #1020:
+**Guards:** APP-025 (the Excel editor's specification, `application.md`) and #1020:
 as the window narrows, groups drop their labels and then collapse to one
 button that opens the whole group. Every command stays reachable at every
 width.

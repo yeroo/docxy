@@ -1,9 +1,12 @@
 # docxy — Architecture & Build Plan
 
-A terminal editor for Microsoft Word `.docx` documents, written in Rust.
+A terminal editor for Microsoft Word `.docx` documents, written in Rust. This
+is the design of terminal `docxy` and the `docxcore` engine it grew from; the
+desktop suite, which shares the engine, is in the
+[README](README.md#the-desktop-suite).
 
-> **Name / crate / binary:** `docxy` (so `cargo install docxy` installs
-> the `docxy` command).
+> **Name / crate / binary:** `docxy` (so `cargo install --locked --git
+> https://github.com/yeroo/docxy docxy` installs the `docxy` command).
 
 docxy deliberately does **not** reproduce Word's visual fidelity. It shows
 *structure and emphasis* — bold/italic/underline, colors (quantized to the
@@ -504,3 +507,29 @@ signed-release pipeline as the other repos.
    (Kitty/iTerm2/Sixel) with half-block and text-placeholder fallbacks (§7a),
    targeting kitty, Ghostty, and Windows Terminal (Sixel) among others. Built in
    Phase 2.5; placeholder shown until then.
+
+---
+
+## 15. Keys
+
+Terminal docxy's keys, as built (the README keeps the most used):
+
+| Keys | Action |
+|------|--------|
+| type · Enter · Backspace · Delete | edit text |
+| Tab · Shift-Enter | tab character · line break in the paragraph (in a table, Tab moves between cells and Ctrl-Tab or Alt-Tab types a tab) |
+| arrows · Home/End · PgUp/PgDn | move (Ctrl-←/→ by word) |
+| Shift + move | select (Esc clears) |
+| Ctrl-B / Ctrl-I / Ctrl-U | bold / italic / underline (the selection, or what is typed next) |
+| Ctrl-L / Ctrl-E / Ctrl-R | align left / center / right |
+| Ctrl-A · Ctrl-C · Ctrl-X · Ctrl-V | select all · copy · cut · paste |
+| Ctrl-F | find / replace (Tab toggles replace, Alt-A replaces all) |
+| Ctrl-S · Ctrl-Z · Ctrl-Y | save · undo · redo |
+| Ctrl-Q / Esc | quit |
+| F1 | help: the manual's page for the ribbon tab (Tab · Enter follow links, Backspace back, c contents, Esc closes) |
+| F2 · F3 · F4 | page view · show marks · table borders |
+| F6 · F7 | edit header · edit footer (Esc returns) |
+| F8 · F9 | insert landscape · portrait section at cursor |
+| Alt-Shift-←/→ | previous / next tracked change |
+| Alt-Shift-A/R | accept / reject current tracked change |
+| mouse | click to move · click a link to open · wheel/drag to scroll/select |
