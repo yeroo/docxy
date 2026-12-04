@@ -15,8 +15,8 @@ Project schedules and `.pdf` files side by side in tabs, with a ribbon, a File
 backstage and light and dark themes, on Windows, Linux and macOS. The same
 engines run the terminal apps (`docxy`, `xlsxy`, `yppxy` and `lookxy`), the VS
 Code and JetBrains extensions, an editable HTML page and a set of Office COM
-automation servers. Everything saves losslessly: what an editor doesn't model
-is written back byte for byte.
+automation servers. The editors save losslessly: what one doesn't model is
+written back byte for byte.
 
 <p align="center">
   <img src="assets/suite-document.png" alt="The docxy suite with a Word document open, beside a workbook and a project schedule in tabs" width="860">
@@ -36,8 +36,9 @@ is written back byte for byte.
 
 ## The desktop suite
 
-The suite (`suite/`, built on Zed's [gpui](https://github.com/zed-industries/zed/tree/main/crates/gpui)) is one window with a
-tab per open file. Each tab gets the ribbon its kind needs:
+The suite (`suite/`, built on Zed's
+[gpui](https://github.com/zed-industries/zed/tree/main/crates/gpui)) is one
+window with a tab per open file. Each tab gets the ribbon its kind needs:
 
 - **Word documents**: Home, Insert, Design, Layout, Mailings, Review and View.
   It edits text, styles, lists, tables, pictures, headers and footers,
@@ -147,7 +148,7 @@ docxy                           # start screen: a new .docx/.md, or open one
 docxy in.docx --pdf  out.pdf    # headless: export to PDF (embeds system fonts)
 docxy in.docx --md   out.md     # convert Word → Markdown
 docxy in.md   --docx out.docx   # convert Markdown → Word
-docxy in.docx --html in.docx.html                 # editable HTML (below)
+docxy in.docx --html in.docx.html                 # editable HTML (see Web and WebAssembly)
 docxy compare orig.docx rev.docx -o diff.docx     # tracked-changes comparison
 docxy merge main.docx list.csv -o letters.docx    # mail merge, one copy per row
 ```
@@ -185,7 +186,7 @@ xlsxy book.xlsx                   # open a workbook (also .xls, .xlsb, .ods, .cs
 xlsxy book.xlsx --read-only       # (-r) never write the file
 xlsxy in.xlsx --recalc out.xlsx   # headless: recalculate everything and save
 xlsxy in.xlsx --csv out.csv       # headless: the active sheet as CSV
-xlsxy corpus/xlsx/*.xlsx --verify # conformance: recalculate and diff against Excel's values
+xlsxy corpus/xlsx/*.xlsx --verify # conformance: recalculate and diff against the cached values
 ```
 
 The engine and its conformance scoreboard are in
