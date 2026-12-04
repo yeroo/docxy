@@ -13,4 +13,4 @@ workspace = true
 
 [dependencies]
 projcore = { version = "0.1.0", path = "../projcore" }
-ctlcore = { version = "0.5.0", path = "../ctlcore" }
+ctlcore = { version = "1.0.0", path = "../ctlcore" }

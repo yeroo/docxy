@@ -1,12 +1,19 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 1.0.0 (with docxy 1.0.0)
 
-Initial release.
+The plugin now carries docxy's version: 1.0.0 follows 0.1.0.
 
 - The workbook editor claims `.xlsm`, `.xltx` and `.xltm` as well as
   `.xlsx`; a save writes the file's own type, and "Create new workbook" in
-  an empty file mints that file's type.
+  an empty file mints that file's type (#727, #789).
+- The sheet tab strip ends with Excel's note, `Circular References: <cell>`,
+  while the workbook has one (#759).
+
+## 0.1.0 (with docxy v0.5.0, 2026-08-28)
+
+Initial release.
+
 - Native `.xlsx` editor: virtualized grid over gridwasm's windowed viewport
   protocol (Chicory, pure JVM) — values/formulas with live recalc, formula
   bar, formatting toolbar (bold/italic/align/decimals/autosum), insert/

@@ -12,7 +12,7 @@ members = ["docxy", "pdf_wire", "pdf_engine", "pdfpages", "ext_fixture_plugin"]
 exclude = ["vendor/gpui_linux"]
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 license = "MIT"
 authors = ["yeroo"]

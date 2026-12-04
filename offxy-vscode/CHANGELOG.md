@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 (with docxy 1.0.0)
+
+The extension now carries docxy's version: 1.0.0 follows 0.3.0.
 
 - **An agent sheet removal undoes out of order (#1720).** Undoing a
   `sheet.remove` while later removals are still stashed (e.g. undo an import,

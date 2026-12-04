@@ -86,8 +86,9 @@ use crate::json::{Json, quote};
 use crate::{OK, UNSUPPORTED_EXTENSION, YppxBuf, bytes, fail, give};
 use std::sync::Mutex;
 
-/// The hosts this build of the fixture is for: the workspace's 0.1.x.
-const TARGET: &str = r#"{"suite":"0.1.*","yppxy":"0.1.*","built_against":"fixture"}"#;
+/// The hosts this build of the fixture is for: the suite's 1.x and
+/// yppxy's 0.1.x (yppxy keeps its own version line).
+const TARGET: &str = r#"{"suite":"1.*","yppxy":"0.1.*","built_against":"fixture"}"#;
 
 const MANIFEST: &str = r##"{
   "ribbon":[{"tab":"Task","groups":[{"title":"Fixture","launcher":{"id":"fixture.font","tip":"Font (fixture launcher)","keytip":"ZN"},"controls":[

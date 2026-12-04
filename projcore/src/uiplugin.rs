@@ -21,7 +21,7 @@ use crate::json::Json;
 /// docxy commit it was built against.
 ///
 /// ```json
-/// {"suite":"0.1.*","yppxy":"0.1.*","built_against":"278bcfb2"}
+/// {"suite":"1.*","yppxy":"0.1.*","built_against":"278bcfb2"}
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Target {
