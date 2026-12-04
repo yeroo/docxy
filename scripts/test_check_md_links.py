@@ -195,6 +195,70 @@ class TreeTests(unittest.TestCase):
             checker.external, {"https://x.invalid/a": ["README.md:1", "README.md:2"]}
         )
 
+    def check_html(self, text):
+        (self.root / "site").mkdir(exist_ok=True)
+        page = self.root / "site" / "index.html"
+        page.write_text(text, encoding="utf-8")
+        return cml.Checker(self.root).check_file(page)
+
+    def test_an_html_page_s_ids_are_its_anchors(self):
+        text = (
+            '<nav><a href="#download">Download</a> <a href="#top">Top</a></nav>\n'
+            '<header id="top"></header>\n<section class="x" id="download">\n'
+            '<a href="index.html#download">again</a> <a name="old"></a>'
+            '<a href="#old">old</a>\n'
+        )
+        self.assertEqual(self.check_html(text), [])
+
+    def test_an_html_page_s_missing_anchor_is_reported(self):
+        text = '<section data-id="nav"></section>\n<a href="#nav">x</a>\n'
+        self.assertEqual(
+            self.check_html(text),
+            ["site/index.html:2: #nav: no heading or anchor #nav in site/index.html"],
+        )
+
+    def test_a_tag_that_spans_lines_is_checked_at_its_attribute_line(self):
+        text = '<p>\n<a class="b"\n   href="img/missing.webp">x</a>\n<img\n src="x.png">\n'
+        self.assertEqual(
+            self.check_html(text),
+            [
+                "site/index.html:3: img/missing.webp: no such file",
+                "site/index.html:5: x.png: no such file",
+            ],
+        )
+
+    def test_html_comments_and_markdown_syntax_are_not_links(self):
+        text = (
+            '<!-- <a href="gone.html">old</a> -->\n'
+            "<style>a[x](y.md){}</style><pre>[no](z.md)</pre>\n"
+            '<a href="#a&amp;b">e</a><i id="a&amp;b"></i>\n'
+        )
+        self.assertEqual(self.check_html(text), [])
+
+    def test_own_github_links_are_checked_offline(self):
+        base = "https://github.com/yeroo/docxy"
+        text = (
+            f'<a href="{base}/blob/main/docs/guide.md#ui-plugins-1532">ok</a>\n'
+            f'<a href="{base}/tree/main/assets">dir</a>\n'
+            f'<a href="{base}/blob/main/docs/gone.md">gone</a>\n'
+            f'<a href="{base}/blob/main/docs/guide.md#nope">anchor</a>\n'
+            f'<a href="{base}/releases/tag/v1.0.0">release</a>\n'
+        )
+        checker = cml.Checker(self.root)
+        (self.root / "site").mkdir()
+        page = self.root / "site" / "index.html"
+        page.write_text(text, encoding="utf-8")
+        problems = checker.check_file(page)
+        self.assertEqual(len(problems), 2)
+        self.assertEqual(
+            problems[0], f"site/index.html:3: {base}/blob/main/docs/gone.md: no such file"
+        )
+        self.assertIn("#nope in docs/guide.md", problems[1])
+        # They are still fetched with --external, as every other http(s) link.
+        self.assertEqual(len(checker.external), 5)
+        # And from Markdown too.
+        self.assertEqual(len(self.check(f"[x]({base}/blob/main/nope.md)\n")), 1)
+
     def test_main_exits_1_on_a_problem(self):
         readme = self.root / "README.md"
         readme.write_text("[x](nope.md)\n", encoding="utf-8")
