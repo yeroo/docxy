@@ -3,7 +3,8 @@
 This document covers the **VS Code extension** side of the workspace: the
 `docxwasm` and `gridwasm` bridge crates and the `offxy-vscode` extension that
 together open and edit Word `.docx` **and** Excel `.xlsx` files inside a VS
-Code editor tab. For the terminal apps see the [README](README.md); for the
+Code editor tab. For the desktop suite and the terminal apps see the
+[README](README.md); for the
 spreadsheet and project sides see [SPREADSHEET.md](SPREADSHEET.md) and
 [PROJECT.md](PROJECT.md).
 

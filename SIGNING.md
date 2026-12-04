@@ -19,10 +19,16 @@ release.
 - Binaries are built **only** by the GitHub Actions release workflow
   (`.github/workflows/release.yml`) on a version tag — never on a developer
   machine.
-- Each binary is published with a `.sha256` checksum.
-- Each binary carries a cryptographic **build-provenance attestation**
+- Each single-file binary of the terminal apps (`docxy-*`, `xlsxy-*`,
+  `docxy-pdf-*`, per platform) is published with a `.sha256` checksum, carries
+  a cryptographic **build-provenance attestation**
   (`actions/attest-build-provenance`) tying it to the exact commit, workflow,
-  and runner that produced it.
+  and runner that produced it, and a keyless **cosign** signature (`.sig`,
+  with its certificate in `.pem`) from the same workflow.
+- The desktop suite and Office-shim zips and the Linux suite tarball are
+  published with a `.sha256` checksum. The Inno Setup installers, the macOS
+  `.dmg` and the macOS command-line tarball are not checksummed or signed
+  yet.
 
 ### Verifying a download
 
@@ -56,10 +62,12 @@ enabled.
 
 ## Privacy
 
-Docxy is a local terminal tool. It does not phone home or transmit any user
-data. The only outbound action it can take is opening an `http(s)` link you
-explicitly click — and only after a confirmation prompt — in your default
-browser.
+Docxy's programs (the desktop suite, the terminal apps and the editor
+extensions) run on your machine. They have no telemetry and do not phone home.
+They reach the network only when you ask: a link you click opens in your
+default browser (the terminal apps confirm first), and `lookxy` talks to your
+own Microsoft 365 mailbox through Microsoft Graph. A plugin you install runs
+inside the program and does what its own documentation says.
 
 ## Enabling SignPath (after approval)
 
