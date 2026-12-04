@@ -32,7 +32,7 @@ with the standard OAuth2 **authorization-code + PKCE** flow:
    and approve the requested permissions.
 4. The browser redirects back to the loopback listener; `lookxy` exchanges
    the code for tokens, caches them (DPAPI-encrypted — see
-   [Security & privacy](#security--privacy) below), and starts syncing.
+   [Security & privacy](#security--privacy-model) below), and starts syncing.
 
 Sign-in only happens once per machine per account; after that, `lookxy`
 refreshes the access token silently in the background using the cached
