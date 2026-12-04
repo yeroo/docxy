@@ -4,15 +4,16 @@
 For each Markdown file given, every link outside code (fenced blocks and code
 spans): inline links and images `[text](target)`, reference definitions
 `[label]: target`, and HTML `<a href>` / `<img src>`. For an `.html`/`.htm`
-file (the site, #2333), every `<a href>` and `<img src>` outside comments,
-a tag that spans lines included. Each failure is one line on stdout,
-`file:line: message`, exit 1 if any:
+file (the site, #2333), as `html.parser` reads it: every `<a href>`, and
+each `<img>`/`<source>` `src` and `srcset` candidate. Each failure is one
+line on stdout, `file:line: message`, exit 1 if any:
 
 1. a relative target (resolved against the file's folder; `/path` against
    the repository root) must exist, after its `?query` and `#fragment` are cut
    and it is percent-decoded. A link to this repository's own files on GitHub,
    `https://github.com/yeroo/docxy/blob/main/<path>` (or `tree/main/`), is
-   checked the same way against `<path>` under the root, offline;
+   checked the same way against `<path>` under the root, offline (a line
+   fragment, `#L12`, or any fragment after a `?query`, is not checked);
 2. a `#fragment` on a Markdown target (or alone, for the file itself) must be
    one of that file's anchors: its headings slugged as GitHub does
    (lowercase, punctuation dropped, each space a `-`, a repeat `-1`, `-2`, ...)
@@ -29,6 +30,7 @@ Standard library only; runs as `python3` on Linux and `python` on Windows.
 import argparse
 import concurrent.futures
 import html
+import html.parser
 import re
 import sys
 import urllib.error
@@ -54,16 +56,9 @@ HTML_ANCHOR = re.compile(
     r"<a\b[^>]*?\b(?:id|name)\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE
 )
 SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
-# An HTML element's anchors: any element's `id`, and an `<a name>`.
-HTML_ID = re.compile(
-    r"<[a-zA-Z][^>]*?\sid\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE
-)
-HTML_NAME = re.compile(
-    r"<a\b[^>]*?\sname\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE
-)
-HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 # This repository's own files on GitHub, checked offline against the tree.
 OWN_FILES = re.compile(r"^https://github\.com/yeroo/docxy/(?:blob|tree)/main/(.*)$")
+LINE_FRAGMENT = re.compile(r"^L\d+(C\d+)?(-L\d+(C\d+)?)?$")
 HTML_SUFFIXES = (".html", ".htm")
 
 
@@ -71,31 +66,58 @@ def is_html(path):
     return path.suffix.lower() in HTML_SUFFIXES
 
 
-def blank_comments(text):
-    """The HTML text with each comment blanked (newlines kept)."""
-    return HTML_COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+class HtmlScan(html.parser.HTMLParser):
+    """An HTML text's links and anchors, from its parsed start tags, so
+    quoting, comments and `<script>`/`<style>` content are the parser's:
+    `href` on `<a>`, `src` and each `srcset` candidate on `<img>` and
+    `<source>` as links; any element's `id` and an `<a name>` as anchors."""
+
+    LINKS = {"a": ("href",), "img": ("src", "srcset"), "source": ("src", "srcset")}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.links = []  # (line, target)
+        self.anchors = set()
+
+    def handle_starttag(self, tag, attrs):
+        line, _ = self.getpos()
+        raw = self.get_starttag_text() or ""
+        for name, value in attrs:
+            if value is None:
+                continue
+            if name == "id" or (tag == "a" and name == "name"):
+                self.anchors.add(value)
+            if name not in self.LINKS.get(tag, ()):
+                continue
+            # The attribute's own line, for a tag that spans lines.
+            at = re.search(r"\s" + re.escape(name) + r"\s*=", raw, re.IGNORECASE)
+            number = line + (raw.count("\n", 0, at.start() + 1) if at else 0)
+            if name == "srcset":
+                targets = [c.split()[0] for c in value.split(",") if c.strip()]
+            else:
+                targets = [value.strip()]
+            self.links.extend((number, t) for t in targets)
+
+    handle_startendtag = handle_starttag
+
+
+def html_scan(text):
+    scan = HtmlScan()
+    scan.feed(text)
+    scan.close()
+    return scan
 
 
 def html_anchors(text):
     """Every anchor an HTML text defines: any element's `id` and an
-    `<a name>`, outside comments."""
-    text = blank_comments(text)
-    found = set()
-    for pattern in (HTML_ID, HTML_NAME):
-        for m in pattern.finditer(text):
-            found.add(html.unescape(m.group(1).strip("\"'")))
-    return found
+    `<a name>`."""
+    return html_scan(text).anchors
 
 
 def html_links(text):
-    """Every `<a href>` / `<img src>` target of an HTML text outside
-    comments, as (line, target); a tag may span lines."""
-    text = blank_comments(text)
-    found = []
-    for m in HTML_ATTR.finditer(text):
-        number = text.count("\n", 0, m.start(3)) + 1
-        found.append((number, html.unescape(m.group(3).strip("\"'"))))
-    return found
+    """Every link of an HTML text, as (line, target): `<a href>`, and
+    `<img>`/`<source>` `src` and `srcset` candidates."""
+    return html_scan(text).links
 
 
 def blank_code(text):
@@ -279,6 +301,11 @@ class Checker:
                 if not own:
                     continue
                 local = "/" + own.group(1)
+                # GitHub's own fragments (`#L12`, `#L3-L9`), and any on a
+                # `?plain=1` view, are lines, not headings: the file only.
+                path_part, _, frag = local.partition("#")
+                if "?" in path_part or LINE_FRAGMENT.match(frag):
+                    local = path_part
             if SCHEME.match(local):
                 continue
             part, _, frag = local.partition("#")

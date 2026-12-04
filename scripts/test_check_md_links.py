@@ -235,6 +235,40 @@ class TreeTests(unittest.TestCase):
         )
         self.assertEqual(self.check_html(text), [])
 
+    def test_html_is_parsed_not_matched(self):
+        # The real src after a data-src, a `>` inside a quoted value, and
+        # every srcset candidate are links; `id=` inside a value is no anchor.
+        self.assertEqual(
+            cml.html_links('<img data-src="a.png" src="b.png">'), [(1, "b.png")]
+        )
+        self.assertEqual(cml.html_links('<img alt="a > b" src="c.png">'), [(1, "c.png")])
+        self.assertEqual(cml.html_anchors('<img alt="x id=fake"><p id=real>'), {"real"})
+        text = (
+            '<img alt="x > y" data-src="nope.png" src="assets/shot.png"\n'
+            '     srcset="assets/shot.png 640w, assets/gone-1280.webp 1280w">\n'
+            '<picture><source srcset="assets/gone.avif"></picture>\n'
+            '<a href="#fake">x</a><i title="id=fake"></i>\n'
+        )
+        self.assertEqual(
+            self.check_html(text.replace("assets/", "../assets/")),
+            [
+                "site/index.html:2: ../assets/gone-1280.webp: no such file",
+                "site/index.html:3: ../assets/gone.avif: no such file",
+                "site/index.html:4: #fake: no heading or anchor #fake in site/index.html",
+            ],
+        )
+
+    def test_own_github_line_links_check_only_the_file(self):
+        base = "https://github.com/yeroo/docxy/blob/main"
+        text = (
+            f"[a]({base}/docs/guide.md#L3) [b]({base}/docs/guide.md#L3-L9)\n"
+            f"[c]({base}/docs/guide.md?plain=1#guide) [d]({base}/docs/gone.md#L3)\n"
+        )
+        self.assertEqual(
+            self.check(text),
+            [f"README.md:2: {base}/docs/gone.md#L3: no such file"],
+        )
+
     def test_own_github_links_are_checked_offline(self):
         base = "https://github.com/yeroo/docxy"
         text = (
