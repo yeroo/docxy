@@ -1,0 +1,37 @@
+# The README's screenshots of the desktop suite (#2331), on the synthetic
+# files beside this script (sample-plan.xml is a made-up MSPDI plan written
+# for them). Not a test: it lives outside uiharness/cases/, so the UI sweep
+# never runs it.
+#
+# Regenerate on Linux, from the repository root:
+#
+#   (cd suite && cargo build --release --locked)
+#   python3 scripts/stage-suite-runtime.py suite/target/release
+#   cargo build --release --locked -p uiharness
+#   rm -rf uiharness-runs/readme-shots
+#   python3 scripts/ui-linux.py -- target/release/uiharness run \
+#     --run uiharness-runs/readme-shots assets/readme-shots.uit
+#
+# then copy each case's `<line>-window.png` from uiharness-runs/readme-shots/
+# over assets/suite-document.png, suite-sheet.png and suite-project.png.
+# The cases share one suite, in order. A harness instance starts with
+# assets/sample.docx as tab 0 (the suite embeds it); the first case rewords
+# that tab's terminal-era tagline, never saved, and opens the other two.
+
+test readme document
+  call window-size {"w":1280,"h":800}
+  call theme-set {"theme":"light"}
+  call doc.replace-all {"query":"A fast terminal viewer & editor for Word .docx and Markdown","text":"Word documents, workbooks and projects, on the desktop and in the terminal"}
+  call doc.replace-all {"query":" files right in your terminal","text":" files"}
+  open copy:sample.xlsx
+  open copy:sample-plan.xml
+  call tab-select {"tab":0}
+  shot window
+
+test readme sheet
+  call tab-select {"tab":"sample.xlsx"}
+  shot window
+
+test readme project
+  call tab-select {"tab":"sample-plan"}
+  shot window
