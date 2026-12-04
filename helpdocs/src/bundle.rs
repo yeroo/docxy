@@ -69,7 +69,7 @@ pub enum Problem {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Manual {
-    /// The spec-repo commit the bundle was published from: `REVISION`'s
+    /// The source commit the bundle was published from: `REVISION`'s
     /// first line, trimmed; `None` when the file is missing or that line is
     /// blank.
     pub revision: Option<String>,

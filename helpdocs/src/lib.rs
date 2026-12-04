@@ -1,5 +1,5 @@
-//! A help manual bundle (#1022): one directory per editor, published from the
-//! spec repos, read by every host. See `docs/manual/README.md` for the format.
+//! A help manual bundle (#1022): one directory per editor, written outside this
+//! repository and published into it, read by every host. See `docs/manual/README.md` for the format.
 //!
 //! - [`md`] parses the markdown subset the pages are written in.
 //! - [`bundle`] loads a manual and reports what is wrong with it.

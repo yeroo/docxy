@@ -181,8 +181,8 @@ fn ribbon_command_ids(kind: Kind) -> Vec<(&'static str, &'static str)> {
     out
 }
 
-/// The fixture manual of a kind's editor, until the spec repos publish the
-/// real ones into `docs/manual/`.
+/// The fixture manual of a kind's editor, until the real ones are published
+/// into `docs/manual/`.
 fn fixture_manual(kind: Kind) -> helpdocs::Manual {
     let editor = match kind {
         Kind::Xlsx => "excel",

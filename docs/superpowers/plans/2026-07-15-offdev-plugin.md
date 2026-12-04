@@ -163,7 +163,7 @@ Follow these steps exactly; do not create a session unless the binary and the fi
    - Argument is an absolute path or contains a path separator → use it as-is.
    - Argument is a bare filename → resolve to `<repo>/corpus/mpp/snapshots/<name>`.
    - No argument → list the directory and pick a representative late-numbered snapshot (feature-rich; e.g. `46-progress.mpp`); state which file you chose.
-   - If the directory is missing or empty, the corpus hasn't been fetched: point the user at `corpus/tools/fetch-mpp-corpus.ps1` (or `.sh`) — it needs authenticated GitHub access to the private `yeroo/mpp-corpus` repo (`gh auth login` + `gh auth setup-git`) — and stop.
+   - If the directory is missing or empty, the corpus hasn't been fetched: point the user at `corpus/tools/fetch-mpp-corpus.ps1` (or `.sh`) — it needs authenticated GitHub access to the private `<corpus-repo>` repo (`gh auth login` + `gh auth setup-git`) — and stop.
    - If the resolved file does not exist, report it (show a directory listing) and stop.
 
 3. **Build.** Run `cargo build --release -p yppxy` from the repo root.

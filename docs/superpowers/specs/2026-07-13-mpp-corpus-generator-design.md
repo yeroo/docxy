@@ -42,11 +42,11 @@ means. The full run is the "broad MS Project tour" (~46 steps).
 
 ## Deliverables & repo layout
 
-Everything lives in a **new private corpus repository** (working name
-`mpp-corpus`), separate from docxy:
+Everything lives in a **new private corpus repository** (called `<corpus-repo>`
+here), separate from docxy:
 
 ```
-mpp-corpus/
+<corpus-repo>/
   addin/            # C# VSTO solution (the generator)
   snapshots/        # generated NN-slug.mpp + NN-slug.xml pairs
   manifest.json     # machine-readable step descriptions + expected values
@@ -208,5 +208,5 @@ After a full generation run, before publishing a release:
   No release zips are published; the earlier release-zip decision is
   superseded.
 - **Amendment (2026-07-14, user decision):** the repos were split —
-  `yeroo/mpp-corpus` (private) holds **documents only** (snapshots +
-  manifest); the C# generator moved to `yeroo/mpp-corpus-gen` (private).
+  `<corpus-repo>` (private) holds **documents only** (snapshots +
+  manifest); the C# generator moved to `<generator-repo>` (private).

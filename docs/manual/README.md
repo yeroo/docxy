@@ -1,14 +1,14 @@
 # Manual bundles (#1022)
 
-Each editor's manual is written in each editor's spec repository and
-published here as a bundle that the hosts read through the `helpdocs` crate. This file is the format those
-repos publish to. `helpdocs/tests/fixture/` holds a small example of each.
+Each editor's manual is written outside this repository and published here
+as a bundle that the hosts read through the `helpdocs` crate. This file is the
+format a bundle is published in. `helpdocs/tests/fixture/` holds a small example of each.
 
 ## Layout
 
 `docs/manual/<editor>/`, where `<editor>` is `word`, `excel` or `project`:
 
-- `REVISION`: one line, the spec-repo commit the bundle was published from.
+- `REVISION`: one line, the source commit the bundle was published from.
   The suite shows it in About docxy suite and under every Help page (cut to
   7 characters when it is a commit); a blank line counts as no revision.
 - `contents.txt`: the contents tree, one page id per line, nested by two
