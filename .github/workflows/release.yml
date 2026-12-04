@@ -139,6 +139,8 @@ jobs:
 
       # The release's text: docs/release-notes/v<X.Y.Z>.md for the tag's
       # version (an -rc tag reads its final version's), else GitHub's notes.
+      # docxy.dev (site/index.html) pins this version's download links and
+      # the versioned .vsix/JetBrains names: move them with the notes (#2333).
       - name: Release notes
         id: notes
         if: startsWith(github.ref, 'refs/tags/')

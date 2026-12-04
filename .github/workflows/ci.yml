@@ -48,7 +48,7 @@ jobs:
             packaging/linux/README.md docs/agent-control.md \
             offxy-jetbrains/README.md offxy-vscode/README.md \
             wordcomshim/README.md xlcomshim/README.md \
-            docs/release-notes/v1.0.0.md
+            docs/release-notes/v1.0.0.md site/index.html
       # The rebrand example's pin, build, leak check and installer (#2334):
       # stdlib Python and sh, no toolchain.
       - name: Branding example (examples/branding/example-corp)
