@@ -457,7 +457,10 @@ mod tests {
             copy.starts_with(&i.version_block("Plugin Product")),
             "{copy}"
         );
-        assert!(!copy.contains(PRODUCT), "{copy}");
+        // The suite's own name is nowhere outside the version block, whose
+        // rows quote git (the last PR's title may name the suite, #2332).
+        let rest = &copy[i.version_block("Plugin Product").len()..];
+        assert!(!rest.contains(PRODUCT), "{copy}");
         assert!(
             copy.ends_with(
                 "integration line: From the plugin\n\
