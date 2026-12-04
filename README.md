@@ -138,9 +138,10 @@ saves it losslessly. It also does the following:
   iTerm2 or Sixel protocol (WezTerm, Windows Terminal 1.22+). Other terminals
   show a labelled box.
 - **PDFs** open read-only (`docxy file.pdf`). Their pages are drawn by
-  `docxy-pdf`, which ships beside `docxy` in the release downloads. Put it next
-  to `docxy` or on your `PATH`, or point `DOCXY_PDF` at it. Without it, docxy
-  shows the PDF's text only.
+  `docxy-pdf`, which ships beside `docxy` in the release downloads. Save it as
+  `docxy-pdf` (`docxy-pdf.exe` on Windows) next to `docxy` or on your `PATH`, or
+  point `DOCXY_PDF` at it, whatever its name. Without it, docxy shows the PDF's
+  text only.
 - **Right-to-left text** in Hebrew, Arabic and mixed text is laid out in
   visual order, while copy, export and save stay in logical order.
 - **Vim mode**: `--vim`.
@@ -290,19 +291,19 @@ in [CONTRIBUTING.md](CONTRIBUTING.md).
 Every download is on the [latest release](https://github.com/yeroo/docxy/releases/latest).
 The terminal apps' single files come with a `.sha256` checksum and a keyless
 cosign signature (`.sig` and `.pem`), and carry a GitHub build-provenance
-attestation. The zips and the Linux tarball come with a `.sha256`. The
-installers are not yet code-signed. [SIGNING.md](SIGNING.md) says how to verify
-each download and where signing stands.
+attestation. Every other download, except the IDE extensions, comes with a
+`.sha256`. The installers are not yet code-signed. [SIGNING.md](SIGNING.md)
+says how to verify each download and where signing stands.
 
 **Windows x86_64**
 
 | Download | What it installs | Verify |
 |---|---|---|
-| `docxy-suite-setup.exe` | the desktop suite (per user) | — |
+| `docxy-suite-setup.exe` | the desktop suite (per user) | `.sha256` |
 | `docxy-suite-windows-x86_64.zip` | the desktop suite, as a folder | `.sha256` |
-| `docxy-tui-setup.exe` | `docxy`, `xlsxy` and `docxy-pdf` | — |
+| `docxy-tui-setup.exe` | `docxy`, `xlsxy` and `docxy-pdf` | `.sha256` |
 | `docxy-windows-x86_64.exe`, `xlsxy-windows-x86_64.exe`, `docxy-pdf-windows-x86_64.exe` | one terminal app each | `.sha256`, cosign, attestation |
-| `docxy-comshim-setup.exe`, `docxy-office-shims-windows-x86_64.zip` | the Office COM shims | zip: `.sha256` |
+| `docxy-comshim-setup.exe`, `docxy-office-shims-windows-x86_64.zip` | the Office COM shims | `.sha256` |
 
 **Linux x86_64**
 
@@ -324,8 +325,8 @@ sudo apt install fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberatio
 
 | Download | What it installs | Verify |
 |---|---|---|
-| `docxy-suite-macos-aarch64.dmg` | `docxy.app`, the desktop suite | — |
-| `docxy-cli-macos-aarch64.tar.gz` | `docxy`, `xlsxy` and `docxy-pdf` | — |
+| `docxy-suite-macos-aarch64.dmg` | `docxy.app`, the desktop suite | `.sha256` |
+| `docxy-cli-macos-aarch64.tar.gz` | `docxy`, `xlsxy` and `docxy-pdf` | `.sha256` |
 | `docxy-macos-aarch64`, `xlsxy-macos-aarch64`, `docxy-pdf-macos-aarch64` | one terminal app each | `.sha256`, cosign, attestation |
 
 **IDE extensions**: `offxy-<version>.vsix` (`code --install-extension
@@ -343,7 +344,8 @@ cargo install --locked --git https://github.com/yeroo/docxy lookxy
 ```
 
 This `docxy` has no `docxy-pdf` beside it, so it shows a PDF's text only. To get
-the pages, take `docxy-pdf` from a release, or build it as in
+the pages, take `docxy-pdf` from a release and save it as `docxy-pdf`
+(`docxy-pdf.exe` on Windows) next to `docxy` or on your `PATH`, or build it as in
 [Building from source](#building-from-source). The suite can't be installed with
 `cargo install`, because it needs its workspace's build settings.
 
