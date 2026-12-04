@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Target framework **net48** everywhere; C# with `LangVersion` `latest`.
-- Pinned project start: **Monday 2025-01-06 08:00**; pinned author string `mpp-corpus generator`; no volatile content (no `DateTime.Now`, no machine names).
+- Pinned project start: **Monday 2025-01-06 08:00**; pinned author string `corpus generator`; no volatile content (no `DateTime.Now`, no machine names).
 - Step list is **pinned at 46 steps** with the exact slugs from the spec; adjacent snapshots must differ by exactly one feature.
 - Snapshot naming: `NN-slug.mpp` / `NN-slug.xml` (`NN` = zero-padded index).
 - Any step failure **stops generation** with an error naming the step; already-written snapshots stay on disk.
@@ -805,7 +805,7 @@ new CorpusStep(1, "empty",
         app.FileNew();
         var p = P(app);
         p.ProjectStart = Start;
-        ((dynamic)p.BuiltinDocumentProperties)["Author"].Value = "mpp-corpus generator";
+        ((dynamic)p.BuiltinDocumentProperties)["Author"].Value = "corpus generator";
     }),
 new CorpusStep(2, "properties",
     "title, subject, author, company, comments",
@@ -1370,11 +1370,11 @@ namespace MppCorpus.AddIn
                         CorpusBuilder.Run(Globals.ThisAddIn.Application, snapshotsDir, manifestPath,
                             report: msg => form.Report(msg),
                             cancelled: () => form.CancelRequested);
-                        MessageBox.Show("Corpus generated: " + snapshotsDir, "mpp-corpus");
+                        MessageBox.Show("Corpus generated: " + snapshotsDir, "corpus");
                     }
                     catch (Exception ex)
                     {
-                        MessageBox.Show(ex.Message, "mpp-corpus generation FAILED",
+                        MessageBox.Show(ex.Message, "corpus generation FAILED",
                             MessageBoxButtons.OK, MessageBoxIcon.Error);
                     }
                 }
@@ -1489,9 +1489,9 @@ git -C "<corpus-repo>" push
 Run:
 ```powershell
 $repo = "<corpus-repo>"
-Compress-Archive -Path "$repo\snapshots", "$repo\manifest.json" -DestinationPath "$repo\mpp-corpus-snapshots-v0.1.0.zip" -Force
-gh release create v0.1.0 "$repo\mpp-corpus-snapshots-v0.1.0.zip" --repo <corpus-repo> --title "Corpus v0.1.0 (46 steps, Project 16.0)" --notes "Cumulative 46-step .mpp + MSPDI snapshot corpus. See manifest.json for per-step expected values."
-Remove-Item "$repo\mpp-corpus-snapshots-v0.1.0.zip"
+Compress-Archive -Path "$repo\snapshots", "$repo\manifest.json" -DestinationPath "$repo\corpus-snapshots-v0.1.0.zip" -Force
+gh release create v0.1.0 "$repo\corpus-snapshots-v0.1.0.zip" --repo <corpus-repo> --title "Corpus v0.1.0 (46 steps, Project 16.0)" --notes "Cumulative 46-step .mpp + MSPDI snapshot corpus. See manifest.json for per-step expected values."
+Remove-Item "$repo\corpus-snapshots-v0.1.0.zip"
 ```
 
 - [ ] **Step 2: Verify the asset downloads with auth**
@@ -1522,9 +1522,9 @@ Expected: the zip downloads (auth via gh); contains `snapshots/` + `manifest.jso
 # Fetch the generated .mpp corpus (private repo — needs gh auth or GITHUB_TOKEN).
 set -euo pipefail
 cd "$(dirname "$0")/../mpp"
-gh release download --repo <corpus-repo> --pattern 'mpp-corpus-snapshots-*.zip' --clobber
-unzip -o mpp-corpus-snapshots-*.zip
-rm -f mpp-corpus-snapshots-*.zip
+gh release download --repo <corpus-repo> --pattern 'corpus-snapshots-*.zip' --clobber
+unzip -o corpus-snapshots-*.zip
+rm -f corpus-snapshots-*.zip
 echo "corpus fetched into $(pwd)/snapshots"
 ```
 
@@ -1533,8 +1533,8 @@ echo "corpus fetched into $(pwd)/snapshots"
 # Fetch the generated .mpp corpus (private repo - needs gh auth or GITHUB_TOKEN).
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..\mpp")
-gh release download --repo <corpus-repo> --pattern "mpp-corpus-snapshots-*.zip" --clobber
-Get-ChildItem "mpp-corpus-snapshots-*.zip" | ForEach-Object {
+gh release download --repo <corpus-repo> --pattern "corpus-snapshots-*.zip" --clobber
+Get-ChildItem "corpus-snapshots-*.zip" | ForEach-Object {
     Expand-Archive $_.FullName -DestinationPath . -Force
     Remove-Item $_.FullName
 }

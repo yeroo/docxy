@@ -5,8 +5,8 @@ is the design of terminal `docxy` and the `docxcore` engine it grew from; the
 desktop suite, which shares the engine, is in the
 [README](README.md#the-desktop-suite).
 
-> **Name / crate / binary:** `docxy` (so `cargo install docxy` installs
-> the `docxy` command).
+> **Name / crate / binary:** `docxy` (so `cargo install --locked --git
+> https://github.com/yeroo/docxy docxy` installs the `docxy` command).
 
 docxy deliberately does **not** reproduce Word's visual fidelity. It shows
 *structure and emphasis* — bold/italic/underline, colors (quantized to the

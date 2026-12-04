@@ -68,7 +68,8 @@ window with a tab per open file. Each tab gets the ribbon its kind needs:
   turns a PDF into a Word document, keeping the layout.
 
 Every tab has a **File** backstage (New, Open, Info, Save As, Export, Account,
-Options), a **Help** tab (F1, also on a hovered ribbon command), undo and
+Options); a PDF tab has that ribbon tab only. Document, workbook and project
+tabs also have a **Help** tab (F1, also on a hovered ribbon command), undo and
 redo, find, and copy and paste in the formats other apps use (RTF and HTML).
 A tab can be torn off into a window of its own. The theme is light, dark
 or follows the system.
@@ -96,9 +97,11 @@ with it:
 - **Extensions** are Rust libraries in a `plugins/` folder beside the
   executable. They add their own tab kinds, settings sections and control verbs.
 
-**Agents.** The running suite serves its open tabs to an agent over MCP:
-`suite --mcp` is the stdio server (`claude mcp add suite -- <path>/suite
---mcp`). A tool edits through the same code paths as the ribbon, so each edit
+**Agents.** The running suite serves its open tabs to an agent over MCP: the
+suite's executable with `--mcp` is the stdio server (`claude mcp add suite --
+<suite executable> --mcp`). The executable is `suite.exe` on Windows,
+`docxy-suite/docxy-suite` in the Linux tarball, `docxy.app/Contents/MacOS/suite`
+on macOS, and `suite` in a build from source. A tool edits through the same code paths as the ribbon, so each edit
 shows at once and is one step on the tab's undo stack. File › Options ›
 General › *Allow control by agents* turns it off. See
 [docs/suite-control.md](docs/suite-control.md).
@@ -364,11 +367,14 @@ The Office automation ProgIDs and CLSIDs stay docxy's. The worked example is
 git clone https://github.com/yeroo/docxy
 cd docxy
 cargo build --release          # the engines, the terminal apps, the COM shims
-(cd suite && cargo build --release)   # the desktop suite: target/release/suite
+(cd suite && cargo build --release)   # the desktop suite
+python3 scripts/stage-suite-runtime.py suite/target/release   # put the shared std beside it
 ```
 
 The suite is its own workspace and must be built from `suite/`, where cargo
-reads `suite/.cargo/config.toml`. Terminal docxy's PDF renderer, run from the
+reads `suite/.cargo/config.toml`. It links Rust's standard library as a shared
+library, which the staging script copies beside the executable, so
+`suite/target/release/suite` then runs as shipped. Terminal docxy's PDF renderer, run from the
 repository root, is
 `cargo build --release --manifest-path suite/Cargo.toml -p pdfpages --bin docxy-pdf`.
 Building `docxy --html` pages needs the `html-export` feature
