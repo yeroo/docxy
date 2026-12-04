@@ -186,8 +186,8 @@ for the two ways a tab's semantics differ from a terminal instance.
   ```
 
   `<extension-path>` is wherever VS Code installed this extension — typically
-  `~/.vscode/extensions/yeroo.offxy-0.3.0` (Windows:
-  `%USERPROFILE%\.vscode\extensions\yeroo.offxy-0.3.0`). **Caveat:** that path
+  `~/.vscode/extensions/yeroo.offxy-<version>` (Windows:
+  `%USERPROFILE%\.vscode\extensions\yeroo.offxy-<version>`). **Caveat:** that path
   is *versioned* — it changes on every extension update, so the registration
   silently goes stale after an upgrade until you re-run `claude mcp add` with
   the new path. If you already have the `docxy`/`xlsxy` terminal binaries on
@@ -260,5 +260,5 @@ Grab the `offxy-*.vsix` from the [latest release](https://github.com/yeroo/docxy
 and install it:
 
 ```sh
-code --install-extension offxy-0.3.0.vsix
+code --install-extension offxy-<version>.vsix
 ```

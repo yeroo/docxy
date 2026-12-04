@@ -15,11 +15,13 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
 
-# A publish job's gate: a dispatch asking to publish, on a final v* tag.
+# A publish job's whole gate: a dispatch asking to publish, on a final v*
+# tag, not on a fork.
 PUBLISH_GATE = (
     "github.event_name == 'workflow_dispatch' && inputs.publish"
     " && startsWith(github.ref, 'refs/tags/v')"
     " && !contains(github.ref_name, '-')"
+    " && !github.event.repository.fork"
 )
 # Every other job's: not a publish dispatch.
 BUILD_GATE = "github.event_name != 'workflow_dispatch' || !inputs.publish"
@@ -81,6 +83,19 @@ class ProductVersion(unittest.TestCase):
         notes = ROOT / "docs" / "release-notes" / f"v{product_version()}.md"
         self.assertTrue(notes.is_file(), f"{notes.relative_to(ROOT)} is missing")
 
+    def test_release_notes_link_absolutely_to_files_that_exist(self):
+        """The notes are the release page's text, where GitHub resolves a
+        relative link against the page, not the repository."""
+        notes = ROOT / "docs" / "release-notes" / f"v{product_version()}.md"
+        text = notes.read_text(encoding="utf-8")
+        self.assertIsNone(re.search(r"\]\((?!https?://|#|mailto:)", text))
+        self.assertNotIn("/releases/latest", text)  # skips pre-releases
+        blob = "https://github.com/yeroo/docxy/blob/main/"
+        targets = re.findall(re.escape(blob) + r"([^)#\s]+)", text)
+        self.assertTrue(targets)
+        for path in targets:
+            self.assertTrue((ROOT / path).exists(), path)
+
 
 class Workflow(unittest.TestCase):
     def setUp(self):
@@ -102,7 +117,7 @@ class Workflow(unittest.TestCase):
         for name in PUBLISH_JOBS:
             cond = job_if(self.jobs[name])
             self.assertIsNotNone(cond, f"{name} has no if:")
-            self.assertTrue(cond.startswith(PUBLISH_GATE), f"{name}: {cond}")
+            self.assertEqual(cond, PUBLISH_GATE, name)
             self.assertNotIn("needs:", self.jobs[name], name)
 
     def test_no_other_job_publishes(self):

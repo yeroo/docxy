@@ -8,14 +8,14 @@ VS Code by hand — it is not automated.
 
 1. Build the extension package and the release CLI (from the `docxy` repo root):
    ```
-   cd offxy-vscode && npm run package   # produces offxy-0.3.0.vsix
+   cd offxy-vscode && npm run package   # produces offxy-<version>.vsix
    cargo build --release -p docxy       # produces target/release/docxy.exe
    ```
 2. **The extension version stays `0.3.0`** across this change (see
    `offxy-vscode/package.json`), so VS Code will not auto-detect a "new"
    version. Force a reinstall and reload:
    ```
-   code --install-extension offxy-vscode/offxy-0.3.0.vsix --force
+   code --install-extension offxy-vscode/offxy-<version>.vsix --force
    ```
    then **Developer: Reload Window** from the command palette. Without the
    `--force` + reload, VS Code will keep running the previously-loaded

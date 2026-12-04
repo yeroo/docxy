@@ -17,7 +17,7 @@ Mark each item ✅ / ❌ and note anything surprising.
 
 - [ ] **A1** — Build & install the vsix: from `offxy-vscode/`, `npm run build`,
   `npx --yes @vscode/vsce@latest package --no-dependencies`, then
-  `code --install-extension offxy-0.3.0.vsix --force`. Reload VS Code.
+  `code --install-extension offxy-<version>.vsix --force`. Reload VS Code.
 - [ ] **A2** — `node` is on your PATH (`node --version` in a plain terminal).
   The bundled MCP server is launched as `node …`; without it, Copilot/Claude
   Code won't discover the tools.

@@ -2,8 +2,19 @@
 
 ## 1.0.0 (with docxy 1.0.0)
 
-The extension now carries docxy's version: 1.0.0 follows 0.3.0.
+The extension now carries docxy's version: 1.0.0 follows 0.3.0. Changes
+since the `offxy-0.3.0.vsix` that shipped with docxy v0.5.0:
 
+- **New: a read-only PDF viewer (#2259).** `*.pdf` opens in
+  `offxy.pdfViewer`: the pages drawn by the suite's PDF renderer, built to
+  WebAssembly and run in a worker, with zoom, fit width and a page box. A
+  page that fails says why in its frame.
+- **The sheet tab strip names a circular reference (#759).** While a
+  workbook has one, the strip ends with Excel's note,
+  `Circular References: <cell>`.
+- **An agent `sheet.remove` restores the sheet at its old place (#1649).**
+  The restore is backed by a stack of the latest 16 removals, so consecutive
+  removals undo in reverse order.
 - **An agent sheet removal undoes out of order (#1720).** Undoing a
   `sheet.remove` while later removals are still stashed (e.g. undo an import,
   then the removal before it) restores the sheet it removed, at its old
@@ -53,6 +64,9 @@ The extension now carries docxy's version: 1.0.0 follows 0.3.0.
   honor document protection before mutation, survive save/reload, and preserve
   unsupported move/custom records. Eight `docxy_*` review tools grow the
   combined Offxy surface from 56 to **64 tools** (31 docxy + 33 xlsxy).
+
+## Shipped with docxy v0.5.0 (`offxy-0.3.0.vsix`, 2026-08-28)
+
 - **New: a WYSIWYG editor for Markdown files** (`offxy.markdownEditor`,
   opt-in via **Reopen Editor With → Docxy Markdown** — `.md` still opens as
   plain text by default). Reuses the Word editor's rendering/editing engine:
@@ -151,11 +165,11 @@ The extension now carries docxy's version: 1.0.0 follows 0.3.0.
     host-orchestrated inverse request instead of a wasm undo replay, since
     those changes live outside the cell-level undo model.
   - Agent `sheet.remove` is undoable — content, comments, and sheet-scoped
-    defined names are restored, and the restored sheet goes back at its
-    original index. The restore is backed by a stack of the latest 16
-    removals, so consecutive removals undo in reverse order; an older
-    removal, or an undo out of order, surfaces a warning instead of
-    silently failing.
+    defined names are restored — but the restored sheet re-appends at the
+    **end** of the tab's sheet order, and the restore is backed by a
+    **single-slot stash**: a second consecutive `sheet.remove` before
+    undoing the first only leaves the second one recoverable, and undoing
+    past it surfaces a warning instead of silently failing.
   - A tab's `comment.add` with no `author` defaults to `"agent"` (the
     terminal apps default to the OS username instead).
   - `doc.export-pdf` on a tab is rendered by the wasm engine but **written
