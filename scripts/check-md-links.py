@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
-"""Check the links of Markdown files (#2331).
+"""Check the links of Markdown and HTML files (#2331, #2333).
 
-For each file given, every link outside code (fenced blocks and code spans):
-inline links and images `[text](target)`, reference definitions
-`[label]: target`, and HTML `<a href>` / `<img src>`. Each failure is one
+For each Markdown file given, every link outside code (fenced blocks and code
+spans): inline links and images `[text](target)`, reference definitions
+`[label]: target`, and HTML `<a href>` / `<img src>`. For an `.html`/`.htm`
+file (the site, #2333), as `html.parser` reads it: every `<a href>`, and
+each `<img>`/`<source>` `src` and `srcset` candidate. Each failure is one
 line on stdout, `file:line: message`, exit 1 if any:
 
 1. a relative target (resolved against the file's folder; `/path` against
    the repository root) must exist, after its `?query` and `#fragment` are cut
-   and it is percent-decoded;
+   and it is percent-decoded. A link to this repository's own files on GitHub,
+   `https://github.com/yeroo/docxy/blob/main/<path>` (or `tree/main/`), is
+   checked the same way against `<path>` under the root, offline (a line
+   fragment, `#L12`, or any fragment after a `?query`, is not checked);
 2. a `#fragment` on a Markdown target (or alone, for the file itself) must be
    one of that file's anchors: its headings slugged as GitHub does
    (lowercase, punctuation dropped, each space a `-`, a repeat `-1`, `-2`, ...)
-   and its HTML `<a id>` / `<a name>` anchors;
+   and its HTML `<a id>` / `<a name>` anchors. On an HTML target, any
+   element's `id` and an `<a name>` are its anchors;
 3. with `--external`, every http(s) target must answer 2xx or 3xx (HEAD,
    then GET when HEAD is refused). Not for CI: the network decides.
 
@@ -24,6 +30,7 @@ Standard library only; runs as `python3` on Linux and `python` on Windows.
 import argparse
 import concurrent.futures
 import html
+import html.parser
 import re
 import sys
 import urllib.error
@@ -49,6 +56,68 @@ HTML_ANCHOR = re.compile(
     r"<a\b[^>]*?\b(?:id|name)\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", re.IGNORECASE
 )
 SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
+# This repository's own files on GitHub, checked offline against the tree.
+OWN_FILES = re.compile(r"^https://github\.com/yeroo/docxy/(?:blob|tree)/main/(.*)$")
+LINE_FRAGMENT = re.compile(r"^L\d+(C\d+)?(-L\d+(C\d+)?)?$")
+HTML_SUFFIXES = (".html", ".htm")
+
+
+def is_html(path):
+    return path.suffix.lower() in HTML_SUFFIXES
+
+
+class HtmlScan(html.parser.HTMLParser):
+    """An HTML text's links and anchors, from its parsed start tags, so
+    quoting, comments and `<script>`/`<style>` content are the parser's:
+    `href` on `<a>`, `src` and each `srcset` candidate on `<img>` and
+    `<source>` as links; any element's `id` and an `<a name>` as anchors."""
+
+    LINKS = {"a": ("href",), "img": ("src", "srcset"), "source": ("src", "srcset")}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.links = []  # (line, target)
+        self.anchors = set()
+
+    def handle_starttag(self, tag, attrs):
+        line, _ = self.getpos()
+        raw = self.get_starttag_text() or ""
+        for name, value in attrs:
+            if value is None:
+                continue
+            if name == "id" or (tag == "a" and name == "name"):
+                self.anchors.add(value)
+            if name not in self.LINKS.get(tag, ()):
+                continue
+            # The attribute's own line, for a tag that spans lines.
+            at = re.search(r"\s" + re.escape(name) + r"\s*=", raw, re.IGNORECASE)
+            number = line + (raw.count("\n", 0, at.start() + 1) if at else 0)
+            if name == "srcset":
+                targets = [c.split()[0] for c in value.split(",") if c.strip()]
+            else:
+                targets = [value.strip()]
+            self.links.extend((number, t) for t in targets)
+
+    handle_startendtag = handle_starttag
+
+
+def html_scan(text):
+    scan = HtmlScan()
+    scan.feed(text)
+    scan.close()
+    return scan
+
+
+def html_anchors(text):
+    """Every anchor an HTML text defines: any element's `id` and an
+    `<a name>`."""
+    return html_scan(text).anchors
+
+
+def html_links(text):
+    """Every link of an HTML text, as (line, target): `<a href>`, and
+    `<img>`/`<source>` `src` and `srcset` candidates."""
+    return html_scan(text).links
 
 
 def blank_code(text):
@@ -212,21 +281,34 @@ class Checker:
     def anchors_of(self, path):
         key = path.resolve()
         if key not in self.anchor_cache:
-            self.anchor_cache[key] = anchors(path.read_text(encoding="utf-8"))
+            text = path.read_text(encoding="utf-8")
+            self.anchor_cache[key] = (
+                html_anchors(text) if is_html(path) else anchors(text)
+            )
         return self.anchor_cache[key]
 
     def check_file(self, path):
         problems = []
         text = path.read_text(encoding="utf-8")
         shown = display(path, self.root)
-        for number, target in links(text):
+        found = html_links(text) if is_html(path) else links(text)
+        for number, target in found:
             where = f"{shown}:{number}"
+            local = target
             if target.startswith(("http://", "https://")):
                 self.external.setdefault(target, []).append(where)
+                own = OWN_FILES.match(target)
+                if not own:
+                    continue
+                local = "/" + own.group(1)
+                # GitHub's own fragments (`#L12`, `#L3-L9`), and any on a
+                # `?plain=1` view, are lines, not headings: the file only.
+                path_part, _, frag = local.partition("#")
+                if "?" in path_part or LINE_FRAGMENT.match(frag):
+                    local = path_part
+            if SCHEME.match(local):
                 continue
-            if SCHEME.match(target):
-                continue
-            part, _, frag = target.partition("#")
+            part, _, frag = local.partition("#")
             part = urllib.parse.unquote(part.partition("?")[0])
             if part:
                 base = self.root if part.startswith("/") else path.parent
@@ -236,7 +318,8 @@ class Checker:
                     continue
             else:
                 dest = path
-            if frag and dest.is_file() and dest.suffix.lower() == ".md":
+            anchored = dest.suffix.lower() == ".md" or is_html(dest)
+            if frag and dest.is_file() and anchored:
                 frag = urllib.parse.unquote(frag)
                 if frag not in self.anchors_of(dest):
                     problems.append(
